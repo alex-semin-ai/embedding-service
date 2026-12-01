@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from bitesmart_recsys.recsys.config import HardConstraints, RecommendationConfig
+from bitesmart_recsys.recsys.models import Product
 
 
 class EmbeddingRequest(BaseModel):
@@ -82,6 +83,16 @@ class RecommendRequest(BaseModel):
     source_id: str
     top_n: int = Field(7, ge=1, le=50)
     config: RecommendationConfig | None = None
+
+
+class IndexAddRequest(BaseModel):
+    products: list[Product] = Field(min_length=1, max_length=500)
+
+
+class IndexAddResponse(BaseModel):
+    added: int
+    catalog_size: int
+    index: str
 
 
 class Health(BaseModel):

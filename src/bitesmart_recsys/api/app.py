@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 import numpy as np
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
@@ -31,6 +31,7 @@ from bitesmart_recsys.recsys import (
     Recommender,
     read_products,
 )
+from bitesmart_recsys.recsys.config import DietaryConstraints, HardConstraints
 from bitesmart_recsys.settings import Settings, get_settings
 
 from .schemas import (
@@ -40,6 +41,8 @@ from .schemas import (
     ErrorBody,
     ErrorResponse,
     Health,
+    IndexAddRequest,
+    IndexAddResponse,
     ModelCard,
     ModelList,
     RecommendRequest,
@@ -86,7 +89,11 @@ def _build_recommender(settings: Settings, embedder: Embedder) -> Recommender | 
     catalog = Catalog.from_products(products, embedder)
     if settings.index_backend == "qdrant":
         index = create_index(
-            "qdrant", url=settings.qdrant_url, payload_schema=PAYLOAD_SCHEMA, collection="catalog"
+            "qdrant",
+            url=settings.qdrant_url,
+            payload_schema=PAYLOAD_SCHEMA,
+            collection="catalog",
+            segments=1,  # a small catalog split over many segments would never be indexed
         )
     else:
         index = create_index(settings.index_backend)
@@ -115,6 +122,7 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             await batcher.stop()
 
     app = FastAPI(title="BiteSmart RecSys", version="0.1.0", lifespan=lifespan)
+    add_lock = asyncio.Lock()  # one index rebuild at a time
 
     def state() -> AppState:
         return app.state.s  # type: ignore[no-any-return]
@@ -202,7 +210,7 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             vectors = await st.batcher.submit(prepared)
         except QueueFullError as exc:
             raise ApiError(429, str(exc), "rate_limit_error") from exc
-        tokens = st.embedder.count_tokens(prepared)
+        tokens = await asyncio.to_thread(st.embedder.count_tokens, prepared)
         data = [
             EmbeddingData(
                 index=i,
@@ -228,8 +236,7 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             )
         return rec
 
-    @app.post("/v1/search", response_model=SearchResponse, dependencies=[Auth])
-    async def search(req: SearchRequest) -> SearchResponse:
+    async def run_search(req: SearchRequest) -> SearchResponse:
         st = state()
         rec = need_recommender()
         vector = (await st.batcher.submit([with_prefix(req.query, "query: ")]))[0]
@@ -252,6 +259,47 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
                 for h in hits
             ],
         )
+
+    @app.post("/v1/search", response_model=SearchResponse, dependencies=[Auth])
+    async def search(req: SearchRequest) -> SearchResponse:
+        return await run_search(req)
+
+    @app.get("/search", response_model=SearchResponse, dependencies=[Auth])
+    async def search_get(
+        q: Annotated[str, Query(min_length=1)],
+        k: Annotated[int, Query(ge=1, le=200)] = 10,
+        vegan: bool = False,
+        lactose_free: bool = False,
+        exclude_allergen: Annotated[list[str] | None, Query()] = None,
+    ) -> SearchResponse:
+        constraints = HardConstraints(
+            forbidden_allergens=exclude_allergen or [],
+            dietary=DietaryConstraints(vegan=vegan, lactose_free=lactose_free),
+        )
+        return await run_search(SearchRequest(query=q, k=k, constraints=constraints))
+
+    @app.get("/similar/{product_id}", dependencies=[Auth])
+    async def similar(product_id: str, k: Annotated[int, Query(ge=1, le=50)] = 7) -> dict[str, Any]:
+        rec = need_recommender()
+        try:
+            result = await asyncio.to_thread(rec.recommend, product_id, None, k)
+        except KeyError as exc:
+            raise ApiError(404, str(exc.args[0]), "invalid_request_error", "product_id") from exc
+        return result.model_dump()
+
+    @app.post("/index/add", response_model=IndexAddResponse, dependencies=[Auth])
+    async def index_add(req: IndexAddRequest) -> IndexAddResponse:
+        st = state()
+        rec = need_recommender()
+        async with add_lock:
+            vectors = await st.batcher.submit([p.to_passage_text() for p in req.products])
+            try:
+                size = await asyncio.to_thread(
+                    rec.add_products, req.products, np.asarray(vectors, np.float32)
+                )
+            except ValueError as exc:
+                raise ApiError(409, str(exc), "invalid_request_error", "products") from exc
+        return IndexAddResponse(added=len(req.products), catalog_size=size, index=rec.index.name)
 
     @app.post("/v1/recommend", dependencies=[Auth])
     async def recommend(req: RecommendRequest) -> dict[str, Any]:

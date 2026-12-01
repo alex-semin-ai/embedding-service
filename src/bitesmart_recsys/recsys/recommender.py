@@ -19,6 +19,7 @@ from .catalog import Catalog
 from .config import RecommendationConfig
 from .constraints import build_filter, verify_hard_constraints
 from .explain import ExplanationBuilder
+from .models import Product
 from .rerank import Reranker
 from .scoring import Candidate, CandidateScorer
 
@@ -52,6 +53,26 @@ class Recommender:
     def build(cls, catalog: Catalog, index: VectorIndex) -> Recommender:
         index.build(catalog.vectors, catalog.payloads)
         return cls(catalog, index)
+
+    def add_products(self, products: list[Product], vectors: Matrix) -> int:
+        """Append products and rebuild the index. Returns the new catalog size.
+
+        The index classes are build-once, so this costs O(n). That is fine for a demo catalog
+        and is stated in the README. Existing ids are rejected, never overwritten.
+        """
+        if len(products) != len(vectors):
+            raise ValueError("products and vectors must have the same length")
+        seen = {p.id for p in products}
+        clashes = sorted(i for i in seen if i in self.catalog)
+        if clashes or len(seen) != len(products):
+            raise ValueError(f"duplicate product ids: {clashes or 'inside the request'}")
+        merged = Catalog(
+            [*self.catalog.products, *products],
+            np.concatenate([self.catalog.vectors, np.asarray(vectors, np.float32)]),
+        )
+        self.index.build(merged.vectors, merged.payloads)
+        self.catalog = merged
+        return len(merged)
 
     def search_vector(
         self, vector: Matrix, k: int, config: RecommendationConfig | None = None

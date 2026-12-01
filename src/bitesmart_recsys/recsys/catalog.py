@@ -30,6 +30,9 @@ class Catalog:
     def __len__(self) -> int:
         return len(self.products)
 
+    def __contains__(self, product_id: object) -> bool:
+        return product_id in self._row_by_id
+
     def row_of(self, product_id: str) -> int:
         try:
             return self._row_by_id[product_id]

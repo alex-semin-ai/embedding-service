@@ -138,6 +138,48 @@ def test_recommend_endpoint_and_errors(client: TestClient) -> None:
     assert missing.json()["error"]["param"] == "source_id"
 
 
+def test_get_search_matches_post_search_and_applies_filters(client: TestClient) -> None:
+    got = client.get(
+        "/search", params={"q": "yogurt", "k": 8, "vegan": True, "exclude_allergen": ["en:milk"]}
+    )
+    assert got.status_code == 200
+    hits = got.json()["hits"]
+    assert hits
+    payloads = {p["id"]: p for p in client.app.state.s.recommender.catalog.payloads}  # type: ignore[attr-defined]
+    assert all("en:milk" not in payloads[h["id"]]["allergens_hierarchy"] for h in hits)
+    assert client.get("/search", params={"q": ""}).status_code == 400
+    assert client.get("/search", params={"q": "x", "k": 0}).status_code == 400
+
+
+def test_similar_route_and_unknown_id(client: TestClient) -> None:
+    source = client.app.state.s.recommender.catalog.products[0].id  # type: ignore[attr-defined]
+    ok = client.get(f"/similar/{source}", params={"k": 3})
+    assert ok.status_code == 200
+    assert source not in {i["id"] for i in ok.json()["items"]}
+    missing = client.get("/similar/nope")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["param"] == "product_id"
+
+
+def test_index_add_makes_new_product_findable_and_rejects_duplicates(client: TestClient) -> None:
+    before = client.get("/healthz").json()["catalog_size"]
+    product = {"id": "new-1", "product_name": "Quantum Oat Bar", "brand": "Zed"}
+    added = client.post("/index/add", json={"products": [product]})
+    assert added.status_code == 200
+    assert added.json()["added"] == 1
+    assert added.json()["catalog_size"] == before + 1
+    assert client.get("/healthz").json()["catalog_size"] == before + 1
+    assert "new-1" in {
+        h["id"] for h in client.get("/search", params={"q": "Quantum Oat Bar"}).json()["hits"]
+    }
+    assert client.get("/similar/new-1").status_code == 200
+    again = client.post("/index/add", json={"products": [product]})
+    assert again.status_code == 409
+    assert client.post("/index/add", json={"products": []}).status_code == 400
+    twin = [{"id": "t", "product_name": "a"}, {"id": "t", "product_name": "b"}]
+    assert client.post("/index/add", json={"products": twin}).status_code == 409
+
+
 def test_search_without_catalog_returns_503(settings: Settings, embedder: HashEmbedder) -> None:
     bare = settings.model_copy(update={"catalog_path": None})
     with TestClient(create_app(bare, embedder)) as c:

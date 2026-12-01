@@ -12,7 +12,7 @@ dependencies = [
     "pydantic-settings>=2.3",
     "typer>=0.12",
     "faiss-cpu>=1.8",
-    "qdrant-client>=1.12",
+    "qdrant-client>=1.12,<1.14",  # the server in docker-compose is 1.12.4, clients may be one minor newer
     "onnxruntime>=1.18",
     "tokenizers>=0.19",
     "huggingface-hub>=0.24",
@@ -24,6 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ann = ["hnswlib>=0.8"]
+ui = ["streamlit>=1.40"]
 report = ["matplotlib>=3.8"]
 
 [dependency-groups]
@@ -56,7 +57,11 @@ addopts = "-q --cov=bitesmart_recsys --cov-report=term-missing --cov-fail-under=
 markers = ["slow: needs the real model download or a live Qdrant server"]
 
 [tool.coverage.run]
-omit = ["src/bitesmart_recsys/cli.py", "src/bitesmart_recsys/bench/plots.py"]
+omit = [
+    "src/bitesmart_recsys/cli.py",
+    "src/bitesmart_recsys/bench/plots.py",
+    "src/bitesmart_recsys/ui/streamlit_app.py",
+]
 
 [tool.ruff]
 line-length = 100
@@ -73,5 +78,5 @@ plugins = ["pydantic.mypy"]
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["faiss.*", "hnswlib.*", "onnxruntime.*", "tokenizers.*", "matplotlib.*", "zstandard.*"]
+module = ["faiss.*", "hnswlib.*", "onnxruntime.*", "tokenizers.*", "matplotlib.*", "zstandard.*", "streamlit.*"]
 ignore_missing_imports = true

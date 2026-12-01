@@ -21,6 +21,9 @@ services:
       BITESMART_QDRANT_URL: http://qdrant:6333
       BITESMART_MAX_BATCH_SIZE: "32"
       BITESMART_MAX_WAIT_MS: "10"
+      # int8 model (120 MB). It matches the benchmark vectors and loads fast on small machines.
+      # Remove this line to use the fp32 model (470 MB, needs more RAM).
+      BITESMART_ONNX_FILE: ${BITESMART_ONNX_FILE:-onnx/model_qint8_avx512_vnni.onnx}
     volumes:
       - hf_cache:/models  # the model is downloaded once and then reused
     depends_on:

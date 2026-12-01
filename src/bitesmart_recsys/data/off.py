@@ -266,3 +266,54 @@ def build_subset(
         }
     )
     return SubsetResult(products=chosen, stats=stats)
+
+
+GRADES = {"bad": 0, "good": 1, "better": 2, "best": 3}
+Pair = tuple[str, str, int]
+
+
+def read_pairs(path: str | Path) -> list[Pair]:
+    """Substitution pairs as (source id, alternative id, best grade) from the thesis CSV.
+
+    The same pair can be rated differently for different user profiles, so the highest grade
+    across profiles is kept. Malformed rows and unknown labels are skipped.
+    """
+    csv.field_size_limit(2**31 - 1)
+    best: dict[tuple[str, str], int] = {}
+    with Path(path).open(newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh, restkey="__extra__"):
+            if "__extra__" in row:
+                continue
+            grade = GRADES.get(str(row.get("quality_label") or "").strip().lower())
+            src, alt = row.get("src_id"), row.get("alt_id")
+            if grade is None or not src or not alt:
+                continue
+            key = (normalize_code(src), normalize_code(alt))
+            if grade > best.get(key, -1):
+                best[key] = grade
+    return [(s, a, g) for (s, a), g in best.items()]
+
+
+def write_pairs(pairs: Iterable[Pair], path: str | Path) -> int:
+    """Write pairs as JSON lines. Refuses to overwrite an existing file."""
+    target = Path(path)
+    if target.exists():
+        raise FileExistsError(f"refusing to overwrite {target}")
+    count = 0
+    with target.open("w", encoding="utf-8") as fh:
+        for src, alt, grade in pairs:
+            fh.write(json.dumps({"src": src, "alt": alt, "grade": grade}) + chr(10))
+            count += 1
+    return count
+
+
+def read_pairs_jsonl(path: str | Path) -> list[Pair]:
+    with Path(path).open(encoding="utf-8") as fh:
+        rows = [json.loads(line) for line in fh if line.strip()]
+    return [(str(r["src"]), str(r["alt"]), int(r["grade"])) for r in rows]
+
+
+def select_labelled(products: Iterable[Product], pairs: Iterable[Pair]) -> list[Product]:
+    """Products that appear in at least one pair, in their original order."""
+    ids = {x for src, alt, _ in pairs for x in (src, alt)}
+    return [p for p in products if normalize_code(p.id) in ids]

@@ -7,6 +7,10 @@ from .off import (
     iter_jsonl_zst,
     normalize_code,
     read_labelled_ids,
+    read_pairs,
+    read_pairs_jsonl,
+    select_labelled,
+    write_pairs,
 )
 
 __all__ = [
@@ -18,4 +22,8 @@ __all__ = [
     "iter_jsonl_zst",
     "normalize_code",
     "read_labelled_ids",
+    "read_pairs",
+    "read_pairs_jsonl",
+    "select_labelled",
+    "write_pairs",
 ]

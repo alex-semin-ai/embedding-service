@@ -1,0 +1,11 @@
+{
+  "none": "no filter",
+  "random_50pct": "Condition(field='bucket', op='lte', value=4999.0) passes 49.99% of products",
+  "random_10pct": "Condition(field='bucket', op='lte', value=999.0) passes 9.92% of products",
+  "random_1pct": "Condition(field='bucket', op='lte', value=99.0) passes 0.97% of products",
+  "random_0.1pct": "Condition(field='bucket', op='lte', value=9.0) passes 0.09% of products",
+  "category_50pct": "Condition(field='categories_hierarchy', op='eq', value='en:snacks') passes 31.72% of products",
+  "category_10pct": "Condition(field='categories_hierarchy', op='eq', value='en:frozen-foods') passes 9.74% of products",
+  "category_1pct": "Condition(field='categories_hierarchy', op='eq', value='en:sweet-spreads') passes 1.00% of products",
+  "category_0.1pct": "Condition(field='categories_hierarchy', op='eq', value='en:applesauces') passes 0.10% of products"
+}

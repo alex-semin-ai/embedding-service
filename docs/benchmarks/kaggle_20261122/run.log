@@ -1,0 +1,161 @@
+  F1 recall against latency, 99000 vectors
+  numpy_exact {} none recall=1.0
+  faiss_flat {} none recall=1.0
+  faiss_hnsw {'ef_search': 16} none recall=0.9352
+  faiss_hnsw {'ef_search': 32} none recall=0.9697
+  faiss_hnsw {'ef_search': 64} none recall=0.9842
+  faiss_hnsw {'ef_search': 128} none recall=0.9929
+  faiss_hnsw {'ef_search': 256} none recall=0.9968
+  faiss_hnsw {'ef_search': 16} none recall=0.9487
+  faiss_hnsw {'ef_search': 32} none recall=0.9743
+  faiss_hnsw {'ef_search': 64} none recall=0.9864
+  faiss_hnsw {'ef_search': 128} none recall=0.9947
+  faiss_hnsw {'ef_search': 256} none recall=0.9974
+  faiss_hnsw {'ef_search': 16} none recall=0.9487
+  faiss_hnsw {'ef_search': 32} none recall=0.9776
+  faiss_hnsw {'ef_search': 64} none recall=0.9883
+  faiss_hnsw {'ef_search': 128} none recall=0.995
+  faiss_hnsw {'ef_search': 256} none recall=0.9984
+  faiss_ivf {'nprobe': 1} none recall=0.7376
+  faiss_ivf {'nprobe': 4} none recall=0.9164
+  faiss_ivf {'nprobe': 16} none recall=0.9856
+  faiss_ivf {'nprobe': 64} none recall=0.9987
+  faiss_ivf {'nprobe': 1} none recall=0.6853
+  faiss_ivf {'nprobe': 4} none recall=0.8767
+  faiss_ivf {'nprobe': 16} none recall=0.96
+  faiss_ivf {'nprobe': 64} none recall=0.9937
+WARNING clustering 99000 points to 4096 centroids: please provide at least 159744 training points
+WARNING clustering 99000 points to 4096 centroids: please provide at least 159744 training points
+  faiss_ivf {'nprobe': 1} none recall=0.6153
+  faiss_ivf {'nprobe': 4} none recall=0.8488
+  faiss_ivf {'nprobe': 16} none recall=0.9428
+  faiss_ivf {'nprobe': 64} none recall=0.9824
+  F3 latency and recall under filters
+  numpy_exact {} none recall=1.0
+  numpy_exact {} random_50pct recall=1.0
+  numpy_exact {} random_10pct recall=1.0
+  numpy_exact {} random_1pct recall=1.0
+  numpy_exact {} random_0.1pct recall=1.0
+  numpy_exact {} category_50pct recall=1.0
+  numpy_exact {} category_10pct recall=1.0
+  numpy_exact {} category_1pct recall=1.0
+  numpy_exact {} category_0.1pct recall=1.0
+  faiss_flat {} none recall=1.0
+  faiss_flat {} random_50pct recall=1.0
+  faiss_flat {} random_10pct recall=1.0
+  faiss_flat {} random_1pct recall=1.0
+  faiss_flat {} random_0.1pct recall=1.0
+  faiss_flat {} category_50pct recall=1.0
+  faiss_flat {} category_10pct recall=1.0
+  faiss_flat {} category_1pct recall=1.0
+  faiss_flat {} category_0.1pct recall=1.0
+  faiss_hnsw {'ef_search': 32} none recall=0.9697
+  faiss_hnsw {'ef_search': 32} random_50pct recall=0.9667
+  faiss_hnsw {'ef_search': 32} random_10pct recall=0.7669
+  faiss_hnsw {'ef_search': 32} random_1pct recall=0.2158
+  faiss_hnsw {'ef_search': 32} random_0.1pct recall=0.0332
+  faiss_hnsw {'ef_search': 32} category_50pct recall=0.4506
+  faiss_hnsw {'ef_search': 32} category_10pct recall=0.2688
+  faiss_hnsw {'ef_search': 32} category_1pct recall=0.0587
+  faiss_hnsw {'ef_search': 32} category_0.1pct recall=0.0137
+  faiss_ivf {'nprobe': 16} none recall=0.96
+  faiss_ivf {'nprobe': 16} random_50pct recall=0.9544
+  faiss_ivf {'nprobe': 16} random_10pct recall=0.911
+  faiss_ivf {'nprobe': 16} random_1pct recall=0.6062
+  faiss_ivf {'nprobe': 16} random_0.1pct recall=0.1636
+  faiss_ivf {'nprobe': 16} category_50pct recall=0.5231
+  faiss_ivf {'nprobe': 16} category_10pct recall=0.3581
+  faiss_ivf {'nprobe': 16} category_1pct recall=0.0632
+  faiss_ivf {'nprobe': 16} category_0.1pct recall=0.0039
+  F2 size scaling
+  numpy_exact {} none recall=1.0
+  faiss_flat {} none recall=1.0
+  faiss_hnsw {'ef_search': 32} none recall=0.9837
+WARNING clustering 10000 points to 1024 centroids: please provide at least 39936 training points
+WARNING clustering 10000 points to 1024 centroids: please provide at least 39936 training points
+  faiss_ivf {'nprobe': 16} none recall=0.9408
+  numpy_exact {} none recall=1.0
+  faiss_flat {} none recall=1.0
+  faiss_hnsw {'ef_search': 32} none recall=0.9751
+  faiss_ivf {'nprobe': 16} none recall=0.9565
+  numpy_exact {} none recall=1.0
+  faiss_flat {} none recall=1.0
+  faiss_hnsw {'ef_search': 32} none recall=0.9697
+  faiss_ivf {'nprobe': 16} none recall=0.96
+f1_recall_latency 29 rows
+f3_filters 36 rows
+f2_scaling 12 rows
+results in /kaggle/temp/bitesmart_20261122_125825/real_faiss_E2_20261122_125825
+  F1 recall against latency, 99000 vectors
+  hnswlib {'ef_search': 16} none recall=0.9286
+  hnswlib {'ef_search': 32} none recall=0.9662
+  hnswlib {'ef_search': 64} none recall=0.9849
+  hnswlib {'ef_search': 128} none recall=0.9932
+  hnswlib {'ef_search': 256} none recall=0.9964
+  hnswlib {'ef_search': 16} none recall=0.9432
+  hnswlib {'ef_search': 32} none recall=0.9705
+  hnswlib {'ef_search': 64} none recall=0.9883
+  hnswlib {'ef_search': 128} none recall=0.9945
+  hnswlib {'ef_search': 256} none recall=0.9972
+  hnswlib {'ef_search': 16} none recall=0.9479
+  hnswlib {'ef_search': 32} none recall=0.9739
+  hnswlib {'ef_search': 64} none recall=0.9887
+  hnswlib {'ef_search': 128} none recall=0.995
+  hnswlib {'ef_search': 256} none recall=0.9974
+  F3 latency and recall under filters
+  hnswlib {'ef_search': 32} none recall=0.9661
+  hnswlib {'ef_search': 32} random_50pct recall=0.9855
+  hnswlib {'ef_search': 32} random_10pct recall=0.9965
+  hnswlib {'ef_search': 32} random_1pct recall=0.9983
+  hnswlib {'ef_search': 32} random_0.1pct recall=0.9999
+  hnswlib {'ef_search': 32} category_50pct recall=0.9405
+  hnswlib {'ef_search': 32} category_10pct recall=0.9577
+  hnswlib {'ef_search': 32} category_1pct recall=0.9893
+  hnswlib {'ef_search': 32} category_0.1pct recall=0.9996
+  F2 size scaling
+  hnswlib {'ef_search': 32} none recall=0.9861
+  hnswlib {'ef_search': 32} none recall=0.9769
+  hnswlib {'ef_search': 32} none recall=0.9663
+f1_recall_latency 15 rows
+f3_filters 9 rows
+f2_scaling 3 rows
+results in /kaggle/temp/bitesmart_20261122_125825/real_hnswlib_E2_20261122_125825
+  F1 recall against latency, 99000 vectors
+{"ts": "2026-11-22T13:21:56.367+00:00", "level": "INFO", "logger": "bitesmart_recsys.indexes.qdrant_index", "msg": "qdrant collection built", "collection": "bench_real_qdrant_E2_20261122_125825_f1_m16", "n": 99000}
+  qdrant {'hnsw_ef': 16} none recall=0.9777
+  qdrant {'hnsw_ef': 32} none recall=0.9904
+  qdrant {'hnsw_ef': 64} none recall=0.9972
+  qdrant {'hnsw_ef': 128} none recall=0.9994
+  qdrant {'hnsw_ef': 256} none recall=0.9999
+{"ts": "2026-11-22T13:25:49.277+00:00", "level": "INFO", "logger": "bitesmart_recsys.indexes.qdrant_index", "msg": "qdrant collection built", "collection": "bench_real_qdrant_E2_20261122_125825_f1_m32", "n": 99000}
+  qdrant {'hnsw_ef': 16} none recall=0.986
+  qdrant {'hnsw_ef': 32} none recall=0.994
+  qdrant {'hnsw_ef': 64} none recall=0.9984
+  qdrant {'hnsw_ef': 128} none recall=0.9997
+  qdrant {'hnsw_ef': 256} none recall=0.9999
+  F3 latency and recall under filters
+{"ts": "2026-11-22T13:31:44.678+00:00", "level": "INFO", "logger": "bitesmart_recsys.indexes.qdrant_index", "msg": "qdrant collection built", "collection": "bench_real_qdrant_E2_20261122_125825_f3", "n": 99000}
+  qdrant {'hnsw_ef': 16} none recall=0.9843
+  qdrant {'hnsw_ef': 16} random_50pct recall=0.9876
+  qdrant {'hnsw_ef': 16} random_10pct recall=1.0
+  qdrant {'hnsw_ef': 16} random_1pct recall=1.0
+  qdrant {'hnsw_ef': 16} random_0.1pct recall=1.0
+  qdrant {'hnsw_ef': 16} category_50pct recall=0.8469
+  qdrant {'hnsw_ef': 16} category_10pct recall=1.0
+  qdrant {'hnsw_ef': 16} category_1pct recall=1.0
+  qdrant {'hnsw_ef': 16} category_0.1pct recall=1.0
+  F2 size scaling
+{"ts": "2026-11-22T13:32:56.856+00:00", "level": "INFO", "logger": "bitesmart_recsys.indexes.qdrant_index", "msg": "qdrant collection built", "collection": "bench_real_qdrant_E2_20261122_125825_f2_10000", "n": 10000}
+  qdrant {'hnsw_ef': 16} none recall=1.0
+{"ts": "2026-11-22T13:34:00.209+00:00", "level": "INFO", "logger": "bitesmart_recsys.indexes.qdrant_index", "msg": "qdrant collection built", "collection": "bench_real_qdrant_E2_20261122_125825_f2_50000", "n": 50000}
+  qdrant {'hnsw_ef': 16} none recall=0.9748
+{"ts": "2026-11-22T13:37:40.915+00:00", "level": "INFO", "logger": "bitesmart_recsys.indexes.qdrant_index", "msg": "qdrant collection built", "collection": "bench_real_qdrant_E2_20261122_125825_f2_99000", "n": 99000}
+  qdrant {'hnsw_ef': 16} none recall=0.9774
+f1_recall_latency 10 rows
+f3_filters 9 rows
+f2_scaling 3 rows
+results in /kaggle/temp/bitesmart_20261122_125825/real_qdrant_E2_20261122_125825
+f1_recall_latency 54 rows
+f3_filters 54 rows
+f2_scaling 18 rows
+results in /kaggle/working/results_20261122_125825/combined

@@ -1,0 +1,19 @@
+index,build_params,search_params,filter,selectivity,n,build_s,recall_at_k,p50_ms,p95_ms,p99_ms,qps,index_mb,build_rss_mb
+numpy_exact,{},{},none,1.0,10000,0.0,1.0,0.552,0.89,1.323,1663.3,14.65,0.0
+faiss_flat,{},{},none,1.0,10000,0.007,1.0,1.089,2.064,4.158,799.1,14.65,14.7
+faiss_hnsw,"{'m': 16, 'ef_construction': 200}",{'ef_search': 32},none,1.0,10000,1.186,0.9837,0.137,0.188,0.229,6941.8,16.02,16.7
+faiss_ivf,{'nlist': 1024},{'nprobe': 16},none,1.0,10000,0.784,0.9408,0.191,0.252,0.318,4969.3,16.23,36.8
+numpy_exact,{},{},none,1.0,50000,0.0,1.0,4.258,4.908,5.593,229.7,73.24,0.0
+faiss_flat,{},{},none,1.0,50000,0.076,1.0,6.393,8.75,11.142,147.7,73.24,73.6
+faiss_hnsw,"{'m': 16, 'ef_construction': 200}",{'ef_search': 32},none,1.0,50000,9.933,0.9751,0.171,0.244,0.284,5568.3,80.12,80.6
+faiss_ivf,{'nlist': 1024},{'nprobe': 16},none,1.0,50000,3.828,0.9565,0.33,0.457,0.574,2895.2,75.13,104.9
+numpy_exact,{},{},none,1.0,99000,0.0,1.0,8.002,9.027,11.314,122.4,145.02,0.0
+faiss_flat,{},{},none,1.0,99000,0.144,1.0,12.199,13.939,16.939,80.4,145.02,145.0
+faiss_hnsw,"{'m': 16, 'ef_construction': 200}",{'ef_search': 32},none,1.0,99000,22.188,0.9697,0.188,0.304,0.555,4844.4,158.65,160.3
+faiss_ivf,{'nlist': 1024},{'nprobe': 16},none,1.0,99000,7.842,0.96,0.492,0.697,0.889,1938.8,147.28,200.4
+hnswlib,"{'m': 16, 'ef_construction': 200}",{'ef_search': 32},none,1.0,10000,1.327,0.9861,0.131,0.26,0.357,6693.3,16.56,19.2
+hnswlib,"{'m': 16, 'ef_construction': 200}",{'ef_search': 32},none,1.0,50000,10.447,0.9769,0.155,0.224,0.276,6144.2,82.78,88.3
+hnswlib,"{'m': 16, 'ef_construction': 200}",{'ef_search': 32},none,1.0,99000,23.181,0.9663,0.161,0.243,0.292,5929.6,163.9,173.7
+qdrant,"{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f2_10000'}",{'hnsw_ef': 16},none,1.0,10000,23.628,1.0,5.754,7.078,8.308,169.6,,62.9
+qdrant,"{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f2_50000'}",{'hnsw_ef': 16},none,1.0,50000,56.299,0.9748,4.579,5.912,7.092,210.1,,105.3
+qdrant,"{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f2_99000'}",{'hnsw_ef': 16},none,1.0,99000,214.099,0.9774,4.511,5.399,6.153,216.2,,234.7

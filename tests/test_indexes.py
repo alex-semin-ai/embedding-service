@@ -162,3 +162,173 @@ def test_qdrant_server_mode_creates_payload_indexes(random_data: Any) -> None:
     kwargs = client.query_points.call_args.kwargs
     assert kwargs["search_params"].hnsw_ef == 64
     assert index.describe()["mode"] == "server"
+
+
+def test_qdrant_can_refuse_to_drop_an_existing_collection(random_data: Any) -> None:
+    from qdrant_client import QdrantClient
+
+    vectors, payloads, _ = random_data
+    client = QdrantClient(":memory:")
+    first = QdrantIndex(client=client, collection="keep_me", recreate=False)
+    first.build(vectors[:20], payloads[:20])
+    with pytest.raises(FileExistsError, match="keep_me"):
+        QdrantIndex(client=client, collection="keep_me", recreate=False).build(
+            vectors[:20], payloads[:20]
+        )
+    assert client.count("keep_me").count == 20  # the data is still there
+    QdrantIndex(client=client, collection="keep_me").build(
+        vectors[:5], payloads[:5]
+    )  # default replaces
+    assert client.count("keep_me").count == 5
+
+
+def test_qdrant_payload_on_disk_option_reaches_the_server(random_data: Any) -> None:
+    vectors, payloads, _ = random_data
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    QdrantIndex(url="http://q:6333", client=client, on_disk_payload=True).build(
+        vectors[:5], payloads[:5]
+    )
+    assert client.create_collection.call_args.kwargs["on_disk_payload"] is True
+    client.reset_mock()
+    QdrantIndex(url="http://q:6333", client=client).build(vectors[:5], payloads[:5])
+    assert client.create_collection.call_args.kwargs["on_disk_payload"] is False
+
+
+def _collection_info(status: Any, indexed: int) -> MagicMock:
+    return MagicMock(status=status, indexed_vectors_count=indexed)
+
+
+def test_qdrant_waits_for_the_background_index(
+    random_data: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdrant_client.http import models as qm
+
+    monkeypatch.setattr("bitesmart_recsys.indexes.qdrant_index.time.sleep", lambda _s: None)
+    vectors, payloads, _ = random_data
+    n = len(vectors)
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    client.get_collection.side_effect = [
+        _collection_info(qm.CollectionStatus.YELLOW, 0),  # the optimizer is still working
+        _collection_info(qm.CollectionStatus.GREEN, 0),  # one green is not enough
+        _collection_info(qm.CollectionStatus.YELLOW, 0),
+        _collection_info(qm.CollectionStatus.GREEN, n),
+        _collection_info(qm.CollectionStatus.GREEN, n),
+    ]
+    index = QdrantIndex(url="http://q:6333", client=client, indexing_threshold_kb=1)
+    index.build(vectors, payloads)
+    assert client.get_collection.call_count == 5
+    assert index.indexed_share == 1.0
+    optimizers = client.create_collection.call_args.kwargs["optimizers_config"]
+    assert optimizers.indexing_threshold == 1
+
+
+def test_qdrant_refuses_to_benchmark_an_unindexed_collection(
+    random_data: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdrant_client.http import models as qm
+
+    monkeypatch.setattr("bitesmart_recsys.indexes.qdrant_index.time.sleep", lambda _s: None)
+    vectors, payloads, _ = random_data
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    client.get_collection.return_value = _collection_info(qm.CollectionStatus.GREEN, 10)
+    index = QdrantIndex(url="http://q:6333", client=client, indexing_threshold_kb=1)
+    with pytest.raises(RuntimeError, match="would measure a scan"):
+        index.build(vectors, payloads)
+
+
+def test_qdrant_times_out_if_the_index_never_finishes(
+    random_data: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdrant_client.http import models as qm
+
+    monkeypatch.setattr("bitesmart_recsys.indexes.qdrant_index.time.sleep", lambda _s: None)
+    vectors, payloads, _ = random_data
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    client.get_collection.return_value = _collection_info(qm.CollectionStatus.YELLOW, 0)
+    index = QdrantIndex(url="http://q:6333", client=client, indexing_threshold_kb=1)
+    ticks = iter(range(0, 100000, 1000))
+    monkeypatch.setattr("bitesmart_recsys.indexes.qdrant_index.time.monotonic", lambda: next(ticks))
+    with pytest.raises(TimeoutError):
+        index.build(vectors, payloads)
+
+
+def test_qdrant_server_client_gets_a_long_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    created: dict[str, Any] = {}
+
+    def fake_client(**kwargs: Any) -> MagicMock:
+        created.update(kwargs)
+        return MagicMock()
+
+    monkeypatch.setattr("bitesmart_recsys.indexes.qdrant_index.QdrantClient", fake_client)
+    QdrantIndex(url="http://q:6333")
+    assert created["url"] == "http://q:6333"
+    assert created["timeout"] >= 300
+
+
+def test_qdrant_wait_survives_a_few_dropped_connections(
+    random_data: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdrant_client.http import models as qm
+
+    monkeypatch.setattr("bitesmart_recsys.indexes.qdrant_index.time.sleep", lambda _s: None)
+    vectors, payloads, _ = random_data
+    n = len(vectors)
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    client.get_collection.side_effect = [
+        ConnectionError("dropped"),
+        _collection_info(qm.CollectionStatus.GREEN, n),
+        ConnectionError("dropped again"),  # resets the green count
+        _collection_info(qm.CollectionStatus.GREEN, n),
+        _collection_info(qm.CollectionStatus.GREEN, n),
+    ]
+    index = QdrantIndex(url="http://q:6333", client=client, indexing_threshold_kb=1)
+    index.build(vectors, payloads)
+    assert index.indexed_share == 1.0
+
+
+def test_qdrant_wait_gives_up_after_repeated_failures(
+    random_data: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("bitesmart_recsys.indexes.qdrant_index.time.sleep", lambda _s: None)
+    vectors, payloads, _ = random_data
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    client.get_collection.side_effect = ConnectionError("server is gone")
+    index = QdrantIndex(url="http://q:6333", client=client, indexing_threshold_kb=1)
+    with pytest.raises(ConnectionError):
+        index.build(vectors, payloads)
+    assert client.get_collection.call_count == 6  # the first try plus five retries
+
+
+def test_qdrant_segment_count_reaches_the_server(random_data: Any) -> None:
+    """The indexing threshold is per segment, so small collections need a single segment."""
+    vectors, payloads, _ = random_data
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    QdrantIndex(url="http://q:6333", client=client).build(vectors[:20], payloads[:20])
+    default = client.create_collection.call_args.kwargs["optimizers_config"]
+    assert default.default_segment_number is None  # the server default is kept
+    client.reset_mock()
+    QdrantIndex(url="http://q:6333", client=client, segments=1).build(vectors[:20], payloads[:20])
+    one = client.create_collection.call_args.kwargs["optimizers_config"]
+    assert one.default_segment_number == 1
+
+
+def test_the_demo_catalog_and_demo_benchmark_use_one_qdrant_segment() -> None:
+    from bitesmart_recsys.bench.runner import default_specs
+
+    qdrant = next(s for s in default_specs("http://q:6333") if s.name == "qdrant")
+    assert qdrant.build["segments"] == 1
+
+
+def test_qdrant_does_not_wait_for_tiny_collections(random_data: Any) -> None:
+    vectors, payloads, _ = random_data
+    client = MagicMock()
+    client.collection_exists.return_value = False
+    QdrantIndex(url="http://q:6333", client=client).build(vectors[:20], payloads[:20])
+    client.get_collection.assert_not_called()

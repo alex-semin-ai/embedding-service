@@ -34,7 +34,8 @@ class _FaissIndex(VectorIndex):
         picked = self._selector(flt)
         if picked is not None and not picked[1].any():
             return self.empty_result(len(queries), k)
-        params = self._params(picked[0]) if picked else None
+        # always pass parameters, an unfiltered HNSW or IVF search must still honour ef or nprobe
+        params = self._params(picked[0] if picked else None)
         scores, ids = self._index.search(queries, k, params=params)
         scores = np.where(ids < 0, -np.inf, scores).astype(np.float32)
         return ids.astype(np.int64), scores
@@ -69,17 +70,6 @@ class FaissHNSWIndex(_FaissIndex):
         params.efSearch = self.ef_search
         params.sel = selector
         return params
-
-    def search(self, queries: Matrix, k: int, flt: Filter | None = None) -> tuple[IdMatrix, Matrix]:
-        # An unfiltered search must still honour efSearch, so always pass parameters.
-        queries = np.ascontiguousarray(queries, dtype=np.float32)
-        picked = self._selector(flt)
-        if picked is not None and not picked[1].any():
-            return self.empty_result(len(queries), k)
-        params = self._params(picked[0] if picked else None)
-        scores, ids = self._index.search(queries, k, params=params)
-        scores = np.where(ids < 0, -np.inf, scores).astype(np.float32)
-        return ids.astype(np.int64), scores
 
     def set_search_params(self, **params: Any) -> None:
         self.ef_search = self._accept_params(params, {"ef_search"}).get("ef_search", self.ef_search)
@@ -120,16 +110,6 @@ class FaissIVFIndex(_FaissIndex):
         params.nprobe = self.nprobe
         params.sel = selector
         return params
-
-    def search(self, queries: Matrix, k: int, flt: Filter | None = None) -> tuple[IdMatrix, Matrix]:
-        queries = np.ascontiguousarray(queries, dtype=np.float32)
-        picked = self._selector(flt)
-        if picked is not None and not picked[1].any():
-            return self.empty_result(len(queries), k)
-        params = self._params(picked[0] if picked else None)
-        scores, ids = self._index.search(queries, k, params=params)
-        scores = np.where(ids < 0, -np.inf, scores).astype(np.float32)
-        return ids.astype(np.int64), scores
 
     def set_search_params(self, **params: Any) -> None:
         self.nprobe = self._accept_params(params, {"nprobe"}).get("nprobe", self.nprobe)

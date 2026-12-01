@@ -7,6 +7,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -45,6 +46,7 @@ class Result:
     recall_at_k: float
     p50_ms: float
     p95_ms: float
+    p99_ms: float
     qps: float
     index_mb: float | None
     build_rss_mb: float | None
@@ -73,7 +75,13 @@ def default_specs(qdrant_url: str | None = None, qdrant_local: bool = False) -> 
         specs.append(
             IndexSpec(
                 "qdrant",
-                {"url": qdrant_url, "m": 32, "ef_construct": 200, "payload_schema": PAYLOAD_SCHEMA},
+                {
+                    "url": qdrant_url,
+                    "m": 32,
+                    "ef_construct": 200,
+                    "payload_schema": PAYLOAD_SCHEMA,
+                    "segments": 1,  # a small collection over many segments is never indexed
+                },
                 [{"hnsw_ef": e} for e in (16, 64, 256)],
             )
         )
@@ -89,6 +97,36 @@ def recall_at_k(found: NDArray[np.int64], truth: NDArray[np.int64]) -> float:
         wanted = {int(x) for x in t if x >= 0}
         if wanted:
             scores.append(len(wanted & {int(x) for x in f if x >= 0}) / len(wanted))
+    return float(np.mean(scores)) if scores else float("nan")
+
+
+def tie_aware_recall(
+    found: NDArray[np.int64],
+    truth_ids: NDArray[np.int64],
+    truth_scores: NDArray[np.float32],
+    queries: NDArray[np.float32],
+    vectors: NDArray[np.float32],
+    allowed: NDArray[np.bool_] | None = None,
+    eps: float = 1e-5,
+) -> float:
+    """recall@k that is not fooled by ties.
+
+    Products with identical text have identical vectors, so which of them reaches the top k is
+    arbitrary, even for an exact search. A returned id counts as correct when its exact
+    similarity is not below the last exact result (within `eps`) and it passes the filter.
+    A correct exact search therefore always scores 1.0.
+    """
+    scores = []
+    for f, t_ids, t_scores, q in zip(found, truth_ids, truth_scores, queries, strict=True):
+        valid = int((t_ids >= 0).sum())
+        if valid == 0:
+            continue
+        threshold = float(t_scores[valid - 1]) - eps
+        got = np.unique(f[f >= 0])
+        if allowed is not None:
+            got = got[allowed[got]]
+        hits = int((vectors[got] @ q >= threshold).sum()) if len(got) else 0
+        scores.append(min(hits, valid) / valid)
     return float(np.mean(scores)) if scores else float("nan")
 
 
@@ -139,24 +177,47 @@ def _qdrant_resident_mb(url: str) -> float | None:
     return None
 
 
-def measure_build_memory(spec: IndexSpec, data: BenchData) -> float | None:
-    """RSS growth in MB caused by building the index. None when it cannot be measured."""
+def _prepare_memory_dir(data: BenchData, mem_dir: Path) -> Path:
+    """Write the data once for the isolated workers. Existing files are reused, never replaced."""
+    import pickle
+
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    vectors_path, payloads_path = mem_dir / "vectors.npy", mem_dir / "payloads.pkl"
+    if vectors_path.exists():
+        if np.load(vectors_path, mmap_mode="r").shape != data.vectors.shape:
+            raise ValueError(f"{mem_dir} holds different data, use a new folder")
+    else:
+        np.save(vectors_path, data.vectors, allow_pickle=False)
+    if not payloads_path.exists():
+        with payloads_path.open("wb") as fh:
+            pickle.dump(data.payloads, fh)
+    return mem_dir
+
+
+def measure_build_memory(
+    spec: IndexSpec, data: BenchData, mem_dir: Path | None = None
+) -> float | None:
+    """RSS growth in MB caused by building the index. None when it cannot be measured.
+
+    With `mem_dir` the data files are kept there and reused by later calls. Without it a
+    temporary folder is used and removed when the measurement ends.
+    """
     if spec.name == "qdrant" and spec.build.get("url"):
         return None  # measured around the real build in run_benchmark
     import multiprocessing as mp
-    import pickle
     import tempfile
     from concurrent.futures import ProcessPoolExecutor
-    from pathlib import Path
 
+    ctx = mp.get_context("spawn")
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            np.save(Path(tmp) / "vectors.npy", data.vectors)
-            with (Path(tmp) / "payloads.pkl").open("wb") as fh:
-                pickle.dump(data.payloads, fh)
-            ctx = mp.get_context("spawn")
+        if mem_dir is not None:
+            folder = _prepare_memory_dir(data, mem_dir)
             with ProcessPoolExecutor(max_workers=1, mp_context=ctx) as pool:
-                return pool.submit(_isolated_build_worker, spec, tmp).result()
+                return pool.submit(_isolated_build_worker, spec, str(folder)).result()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = _prepare_memory_dir(data, Path(tmp))
+            with ProcessPoolExecutor(max_workers=1, mp_context=ctx) as pool:
+                return pool.submit(_isolated_build_worker, spec, str(folder)).result()
     except Exception:  # unavailable optional backend or sandboxed environment
         logger.warning(
             "isolated memory measurement failed", extra={"index": spec.name}, exc_info=True
@@ -187,11 +248,14 @@ def run_benchmark(
     k: int = 10,
     progress: Callable[[str], None] | None = None,
     measure_memory: bool = True,
+    mem_dir: Path | None = None,
+    sink: Callable[[Result], None] | None = None,
 ) -> list[Result]:
     filters = filters or benchmark_filters()
     exact = create_index("numpy_exact")
     exact.build(data.vectors, data.payloads)
-    truth = {name: exact.search(data.queries, k, flt)[0] for name, flt in filters.items()}
+    truth = {name: exact.search(data.queries, k, flt) for name, flt in filters.items()}
+    masks = {name: exact.allowed_mask(flt) for name, flt in filters.items()}
     selectivity = {
         name: (1.0 if flt is None else float(exact.allowed_mask(flt).mean()))  # type: ignore[union-attr]
         for name, flt in filters.items()
@@ -204,7 +268,7 @@ def run_benchmark(
         except IndexUnavailableError as exc:
             logger.warning("backend skipped", extra={"index": spec.name, "reason": str(exc)})
             continue
-        rss_delta = measure_build_memory(spec, data) if measure_memory else None
+        rss_delta = measure_build_memory(spec, data, mem_dir) if measure_memory else None
         qdrant_url = spec.build.get("url") if spec.name == "qdrant" else None
         server_before = _qdrant_resident_mb(qdrant_url) if qdrant_url else None
         t0 = time.perf_counter()
@@ -230,14 +294,22 @@ def run_benchmark(
                         selectivity=round(selectivity[fname], 4),
                         n=data.n,
                         build_s=round(build_s, 3),
-                        recall_at_k=round(recall_at_k(found, truth[fname]), 4),
+                        recall_at_k=round(
+                            tie_aware_recall(
+                                found, *truth[fname], data.queries, data.vectors, masks[fname]
+                            ),
+                            4,
+                        ),
                         p50_ms=round(float(np.percentile(lat, 50)), 3),
                         p95_ms=round(float(np.percentile(lat, 95)), 3),
+                        p99_ms=round(float(np.percentile(lat, 99)), 3),
                         qps=round(len(data.queries) / total, 1),
                         index_mb=None if mem is None else round(mem / 2**20, 2),
                         build_rss_mb=None if rss_delta is None else round(rss_delta, 1),
                     )
                 )
+                if sink:
+                    sink(results[-1])
                 if progress:
                     progress(f"{spec.name} {params} {fname} recall={results[-1].recall_at_k}")
         index.close()

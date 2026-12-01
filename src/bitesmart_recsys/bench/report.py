@@ -27,22 +27,27 @@ def to_markdown(results: list[Result], k: int = 10) -> str:
 
     lines = [f"# Index benchmark (recall@{k} vs latency and memory)", ""]
     if results:
-        lines.append(f"Dataset size n={results[0].n}. Latency is per single query, one thread.")
+        sizes = ", ".join(str(n) for n in sorted({r.n for r in results}))
+        lines.append(
+            f"Dataset size n={sizes}. Latency is per single query, queries run one after another."
+        )
         lines.append("")
     for fname, rows in by_filter.items():
         lines += [
             f"## Filter `{fname}` (selectivity {rows[0].selectivity:.1%})",
             "",
-            f"| index | search params | recall@{k} | p50 ms | p95 ms | QPS | index MB "
+            f"| index | build params | search params | recall@{k} | p50 ms | p95 ms | p99 ms "
+            "| QPS | index MB "
             "| build RSS MB | build s |",
-            "|---|---|---|---|---|---|---|---|---|",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
-        for r in sorted(rows, key=lambda x: (x.index, x.p50_ms)):
+        for r in sorted(rows, key=lambda x: (x.index, x.build_params, x.p50_ms)):
             mem = "n/a" if r.index_mb is None else f"{r.index_mb:.1f}"
             rss = "n/a" if r.build_rss_mb is None else f"{r.build_rss_mb:.0f}"
             lines.append(
-                f"| {r.index} | {r.search_params} | {r.recall_at_k:.3f} | {r.p50_ms:.2f} | "
-                f"{r.p95_ms:.2f} | {r.qps:.0f} | {mem} | {rss} | {r.build_s:.1f} |"
+                f"| {r.index} | {r.build_params} | {r.search_params} | "
+                f"{r.recall_at_k:.3f} | {r.p50_ms:.2f} | "
+                f"{r.p95_ms:.2f} | {r.p99_ms:.2f} | {r.qps:.0f} | {mem} | {rss} | {r.build_s:.1f} |"
             )
         lines.append("")
     return "\n".join(lines)

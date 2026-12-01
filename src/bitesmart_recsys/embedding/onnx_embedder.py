@@ -27,6 +27,7 @@ class OnnxEmbedder:
         from tokenizers import Tokenizer
 
         self.model_name = model_name
+        self.onnx_file = onnx_file
         model_path, tokenizer_path = self._resolve_files(model_name, onnx_file, model_dir)
 
         options = ort.SessionOptions()

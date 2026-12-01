@@ -190,6 +190,276 @@ def build_subset_cmd(
     typer.echo(f"wrote {count} products to {out} and the manifest to {manifest}")
 
 
+def _new_path(path: Path) -> Path:
+    if path.exists():
+        typer.echo(f"{path} already exists, refusing to overwrite it", err=True)
+        raise typer.Exit(code=1)
+    return path
+
+
+def _embedder_for(onnx_file: str | None, max_tokens: int, backend: str | None = None):  # type: ignore[no-untyped-def]
+    from bitesmart_recsys.embedding import create_embedder
+
+    settings = _settings(onnx_file=onnx_file, max_input_tokens=max_tokens, embedder_backend=backend)
+    return create_embedder(settings)
+
+
+@app.command("build-pairs")
+def build_pairs_cmd(
+    csv_path: Annotated[Path, typer.Option("--csv", help="Thesis substitution pair CSV")],
+    out: Path = Path("data/real/pairs.jsonl"),
+) -> None:
+    """Write the substitution pairs (best grade per pair) to a small JSON lines file."""
+    from bitesmart_recsys.data import read_pairs, write_pairs
+
+    _settings()
+    pairs = read_pairs(csv_path)
+    count = write_pairs(pairs, _new_path(out))
+    typer.echo(f"wrote {count} pairs to {out}")
+
+
+@app.command("embed-trial")
+def embed_trial_cmd(
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    variant: str = "E2",
+    n: int = 1000,
+    onnx_file: str | None = None,
+    max_tokens: int = 128,
+    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+) -> None:
+    """Time the embedding of n products. Nothing is written."""
+    import itertools
+    import time
+
+    from bitesmart_recsys.data.text_variants import build_text
+    from bitesmart_recsys.embedding.shards import embed_texts
+    from bitesmart_recsys.recsys import Product
+
+    model = _embedder_for(onnx_file, max_tokens, embedder)
+    with subset.open(encoding="utf-8") as fh:
+        products = [Product.model_validate_json(x) for x in itertools.islice(fh, n)]
+    texts = ["passage: " + build_text(p.to_payload(), variant) for p in products]  # type: ignore[arg-type]
+    started = time.perf_counter()
+    embed_texts(model, texts)
+    seconds = time.perf_counter() - started
+    typer.echo(
+        f"{variant} {len(texts)} texts in {seconds:.1f}s, {len(texts) / seconds:.1f} texts/s"
+    )
+    typer.echo(f"example {texts[0]!r}")
+    typer.echo(f"estimated minutes for 100000 texts {100000 / (len(texts) / seconds) / 60:.1f}")
+
+
+@app.command("text-ablation")
+def text_ablation_cmd(
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    pairs: Path = Path("data/real/pairs.jsonl"),
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+    variants: str = "E1,E2,E3,E4",
+    queries: int = 1000,
+    onnx_file: str | None = None,
+    max_tokens: int = 128,
+    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+) -> None:
+    """Compare text variants on the labelled products (Task A noisy names, Task B substitutes)."""
+    from datetime import datetime
+    from typing import cast
+
+    from bitesmart_recsys.bench.text_ablation import run_text_ablation
+    from bitesmart_recsys.data import read_pairs_jsonl, select_labelled
+    from bitesmart_recsys.data.text_variants import VARIANTS, Variant
+    from bitesmart_recsys.recsys import read_products
+
+    chosen = [v for v in variants.split(",") if v]
+    unknown = [v for v in chosen if v not in VARIANTS]
+    if unknown:
+        typer.echo(f"unknown variants {unknown}", err=True)
+        raise typer.Exit(code=1)
+    # validate the inputs and the target before the slow model load
+    target = _new_path(
+        out_dir or Path("bench_out") / f"text_ablation_{datetime.now():%Y%m%d_%H%M%S}"
+    )
+    pair_list = read_pairs_jsonl(pairs)
+    products = select_labelled(read_products(subset), pair_list)
+    model = _embedder_for(onnx_file, max_tokens, embedder)
+    rows = run_text_ablation(
+        products,
+        pair_list,
+        model,
+        cast("list[Variant]", chosen),
+        target,
+        queries,
+        progress=lambda m: typer.echo(f"  {m}", err=True),
+    )
+    typer.echo((target / "report.md").read_text(encoding="utf-8"))
+    typer.echo(f"{len(rows)} variants, results in {target}")
+
+
+@app.command("embed-subset")
+def embed_subset_cmd(
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    variant: str = "E1",
+    out_dir: Annotated[
+        Path | None, typer.Option(help="Shard folder, default is data/real/emb_<variant>")
+    ] = None,
+    shard_size: int = 5000,
+    onnx_file: str | None = None,
+    max_tokens: int = 128,
+    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+) -> None:
+    """Embed the whole subset in resumable shards, then merge them into vectors.npy."""
+    from bitesmart_recsys.data.text_variants import build_text
+    from bitesmart_recsys.embedding.shards import embed_to_shards, merge_shards
+    from bitesmart_recsys.recsys import read_products
+
+    # Build the texts first and free the product objects before the model is loaded,
+    # so the two never use memory at the same time (this matters on small machines).
+    products = read_products(subset)
+    texts = ["passage: " + build_text(p.to_payload(), variant) for p in products]  # type: ignore[arg-type]
+    ids = [p.id for p in products]
+    del products
+    model = _embedder_for(onnx_file, max_tokens, embedder)
+    target = out_dir or Path("data/real") / f"emb_{variant}"
+    meta = {
+        "variant": variant,
+        "subset": subset.name,
+        "template": "thesis-text-variants-v1",
+    }
+    computed = embed_to_shards(
+        model,
+        texts,
+        target,
+        shard_size,
+        meta=meta,
+        progress=lambda m: typer.echo(f"  {m}", err=True),
+    )
+    merged = merge_shards(target)
+    ids_path = target / "ids.json"
+    if not ids_path.exists():
+        ids_path.write_text(json.dumps(ids), encoding="utf-8")
+    typer.echo(f"{computed} shards computed now, merged file {merged}")
+
+
+@app.command("real-bench")
+def real_bench_cmd(
+    vectors: Annotated[Path, typer.Option(help="Merged vectors.npy from embed-subset")],
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    indexes: Annotated[str, typer.Option(help="Comma list of faiss, hnswlib, qdrant")] = "faiss",
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+    queries: int = 1000,
+    sizes: Annotated[str, typer.Option(help="Comma list of corpus sizes for figure F2")] = (
+        "10000,50000"
+    ),
+    qdrant_url: Annotated[str | None, typer.Option(envvar="BITESMART_QDRANT_URL")] = None,
+) -> None:
+    """Run figures F1 to F3 on real embeddings. Writes into a new folder, deletes nothing."""
+    from datetime import datetime
+
+    from bitesmart_recsys.bench.real import load_real_data, run_real_benchmark
+
+    _settings()
+    # check the target before the slow data load
+    target = _new_path(out_dir or Path("bench_out") / f"real_{datetime.now():%Y%m%d_%H%M%S}")
+    data = load_real_data(vectors, subset, queries)
+    names = [x for x in indexes.split(",") if x]
+    stages = run_real_benchmark(
+        data,
+        names,
+        target,
+        sizes=[int(x) for x in sizes.split(",") if x],
+        qdrant_url=qdrant_url,
+        progress=lambda m: typer.echo(f"  {m}", err=True),
+    )
+    for name, rows in stages.items():
+        typer.echo(f"{name} {len(rows)} rows")
+    typer.echo(f"results in {target}")
+
+
+@app.command("build-quality-task")
+def build_quality_task_cmd(
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    pairs: Path = Path("data/real/pairs.jsonl"),
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+    queries: int = 1000,
+    onnx_file: str | None = None,
+    max_tokens: int = 128,
+    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+) -> None:
+    """Build the quality tasks over the whole subset and save them with their query vectors."""
+    from datetime import datetime
+
+    from bitesmart_recsys.bench.quality_bench import save_quality_tasks
+    from bitesmart_recsys.data import read_pairs_jsonl
+    from bitesmart_recsys.recsys import read_products
+
+    target = _new_path(
+        out_dir or Path("bench_out") / f"quality_tasks_{datetime.now():%Y%m%d_%H%M%S}"
+    )
+    products = read_products(subset)
+    pair_list = read_pairs_jsonl(pairs)
+    model = _embedder_for(onnx_file, max_tokens, embedder)
+    save_quality_tasks(products, pair_list, model, target, queries)
+    typer.echo((target / "tasks.json").read_text(encoding="utf-8"))
+    typer.echo(f"tasks written to {target}")
+
+
+@app.command("quality-bench")
+def quality_bench_cmd(
+    vectors: Annotated[Path, typer.Option(help="Merged vectors.npy from embed-subset")],
+    tasks: Annotated[Path, typer.Option(help="Folder written by build-quality-task")],
+    indexes: Annotated[str, typer.Option(help="Comma list of faiss, hnswlib, qdrant")] = "faiss",
+    ids: Annotated[
+        Path | None, typer.Option(help="ids.json of the vectors, to check the order")
+    ] = None,
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+    qdrant_url: Annotated[str | None, typer.Option(envvar="BITESMART_QDRANT_URL")] = None,
+) -> None:
+    """Figure F5, quality metrics with exact search and approximate indexes side by side."""
+    from datetime import datetime
+
+    from bitesmart_recsys.bench.quality_bench import (
+        load_quality_tasks,
+        quality_specs,
+        run_quality_benchmark,
+    )
+
+    _settings()
+    target = _new_path(out_dir or Path("bench_out") / f"quality_{datetime.now():%Y%m%d_%H%M%S}")
+    corpus = np.load(vectors)
+    id_list = json.loads(ids.read_text(encoding="utf-8")) if ids else None
+    name_task, name_vectors, sub_task = load_quality_tasks(tasks, len(corpus), id_list)
+    names = [x for x in indexes.split(",") if x]
+    specs = quality_specs(names, qdrant_url, target.name)
+    rows = run_quality_benchmark(
+        corpus,
+        name_task,
+        name_vectors,
+        sub_task,
+        specs,
+        target,
+        progress=lambda m: typer.echo(f"  {m}", err=True),
+    )
+    typer.echo((target / "report.md").read_text(encoding="utf-8"))
+    typer.echo(f"{len(rows)} rows, results in {target}")
+
+
+@app.command("combine-bench")
+def combine_bench_cmd(
+    run: Annotated[list[Path], typer.Option(help="A real-bench run folder, repeat for each run")],
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+) -> None:
+    """Combine several real-bench runs into shared reports and figures. Writes a new folder."""
+    from datetime import datetime
+
+    from bitesmart_recsys.bench.combine import combine_runs
+
+    _settings()
+    target = out_dir or Path("bench_out") / f"combined_{datetime.now():%Y%m%d_%H%M%S}"
+    combined = combine_runs(run, _new_path(target))
+    for stage, rows in combined.items():
+        typer.echo(f"{stage} {len(rows)} rows")
+    typer.echo(f"results in {target}")
+
+
 def _wait_for(client: httpx.Client, attempts: int = 90) -> dict[str, object]:
     for _ in range(attempts):
         try:

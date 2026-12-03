@@ -1,4 +1,4 @@
-from .catalog import Catalog, read_products, write_products
+from .catalog import Catalog, load_saved_catalog, read_products, write_products
 from .config import RecommendationConfig, load_recommendation_config
 from .models import PAYLOAD_SCHEMA, Product
 from .recommender import Recommendation, RecommendationResult, Recommender
@@ -14,6 +14,7 @@ __all__ = [
     "Recommender",
     "generate_products",
     "load_recommendation_config",
+    "load_saved_catalog",
     "read_products",
     "write_products",
 ]

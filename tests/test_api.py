@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -180,9 +181,87 @@ def test_index_add_makes_new_product_findable_and_rejects_duplicates(client: Tes
     assert client.post("/index/add", json={"products": twin}).status_code == 409
 
 
+def test_products_lookup_and_web_page(client: TestClient) -> None:
+    everything = client.get("/products", params={"limit": 5}).json()
+    assert everything["total"] > 5
+    assert len(everything["items"]) == 5
+    first = everything["items"][0]
+    assert {"id", "product_name", "categories", "allergens", "nutriments"} <= set(first)
+    word = first["product_name"].split()[0].upper()  # matching ignores case
+    found = client.get("/products", params={"q": word, "limit": 100}).json()
+    assert first["id"] in {i["id"] for i in found["items"]}
+    assert client.get("/products", params={"q": "zzzz-no-such-product"}).json()["items"] == []
+    shifted = client.get("/products", params={"limit": 2, "offset": 2}).json()["items"]
+    assert shifted[0]["id"] == client.get("/products", params={"limit": 3}).json()["items"][2]["id"]
+    for path in ("/", "/ui"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert "smarter food swaps" in page.text
+
+
+def test_products_without_catalog_returns_503(settings: Settings, embedder: HashEmbedder) -> None:
+    bare = settings.model_copy(update={"catalog_path": None})
+    with TestClient(create_app(bare, embedder)) as c:
+        assert c.get("/products").status_code == 503
+
+
 def test_search_without_catalog_returns_503(settings: Settings, embedder: HashEmbedder) -> None:
     bare = settings.model_copy(update={"catalog_path": None})
     with TestClient(create_app(bare, embedder)) as c:
         response = c.post("/v1/search", json={"query": "x"})
         assert response.status_code == 503
         assert c.get("/healthz").json()["index"] is None
+
+
+def test_saved_vectors_are_used_and_validated(
+    settings: Settings, embedder: HashEmbedder, tmp_path: Path
+) -> None:
+    import json
+
+    from bitesmart_recsys.recsys import load_saved_catalog, read_products
+
+    products = read_products(settings.catalog_path or "")
+    vectors = embedder.embed([p.to_passage_text() for p in products])
+    np.save(tmp_path / "vectors.npy", vectors)
+    (tmp_path / "ids.json").write_text(json.dumps([p.id for p in products]), encoding="utf-8")
+
+    cat = load_saved_catalog(products, tmp_path / "vectors.npy", embedder.dim)
+    assert np.array_equal(cat.vectors, vectors.astype(np.float32))
+
+    with pytest.raises(ValueError, match="expected"):
+        load_saved_catalog(products[:-1], tmp_path / "vectors.npy")
+    with pytest.raises(ValueError, match="dimension"):
+        load_saved_catalog(products, tmp_path / "vectors.npy", expected_dim=7)
+    (tmp_path / "ids.json").write_text(json.dumps(list(reversed([p.id for p in products]))))
+    with pytest.raises(ValueError, match="does not match"):
+        load_saved_catalog(products, tmp_path / "vectors.npy")
+
+    (tmp_path / "ids.json").unlink()  # without ids.json the order is trusted, with a warning
+    served = settings.model_copy(update={"vectors_path": str(tmp_path / "vectors.npy")})
+    with TestClient(create_app(served, embedder)) as c:
+        assert c.get("/healthz").json()["catalog_size"] == len(products)
+        assert c.get("/search", params={"q": "yogurt"}).status_code == 200
+
+
+def test_product_detail_lookup_and_assets(client: TestClient) -> None:
+    first = client.get("/products", params={"limit": 2}).json()["items"]
+    for field in ("traces", "countries", "ingredients", "nova", "nutriscore", "labels"):
+        assert field in first[0]
+    detail = client.get(f"/products/{first[0]['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["id"] == first[0]["id"]
+    missing = client.get("/products/nope")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["param"] == "product_id"
+
+    ids = [first[1]["id"], "nope", first[0]["id"]]
+    looked = client.post("/products/lookup", json={"ids": ids}).json()
+    assert [i["id"] for i in looked["items"]] == [first[1]["id"], first[0]["id"]]  # order kept
+    assert looked["missing"] == ["nope"]
+    assert client.post("/products/lookup", json={"ids": []}).status_code == 400
+
+    for name, marker in (("app.js", "BiteSmart web app"), ("app.css", "--brand")):
+        asset = client.get(f"/assets/{name}")
+        assert asset.status_code == 200
+        assert marker in asset.text
+    assert client.get("/assets/missing.js").status_code == 404

@@ -9,12 +9,14 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Annotated, Any
 
 import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from bitesmart_recsys.embedding import (
     DynamicBatcher,
@@ -27,8 +29,10 @@ from bitesmart_recsys.indexes import create_index
 from bitesmart_recsys.recsys import (
     PAYLOAD_SCHEMA,
     Catalog,
+    Product,
     RecommendationConfig,
     Recommender,
+    load_saved_catalog,
     read_products,
 )
 from bitesmart_recsys.recsys.config import DietaryConstraints, HardConstraints
@@ -45,6 +49,7 @@ from .schemas import (
     IndexAddResponse,
     ModelCard,
     ModelList,
+    ProductLookupRequest,
     RecommendRequest,
     SearchHit,
     SearchRequest,
@@ -55,6 +60,7 @@ from .schemas import (
 logger = logging.getLogger(__name__)
 
 MAX_INPUTS = 2048
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 @dataclass
@@ -77,6 +83,10 @@ class ApiError(Exception):
         self.status, self.message, self.type_, self.param = status, message, type_, param
 
 
+def _untag(tags: list[str]) -> list[str]:
+    return [t.split(":", 1)[-1] for t in tags]
+
+
 def _error(status: int, message: str, type_: str, param: str | None = None) -> JSONResponse:
     body = ErrorResponse(error=ErrorBody(message=message, type=type_, param=param))
     return JSONResponse(status_code=status, content=body.model_dump())
@@ -86,7 +96,10 @@ def _build_recommender(settings: Settings, embedder: Embedder) -> Recommender | 
     if not settings.catalog_path:
         return None
     products = read_products(settings.catalog_path)
-    catalog = Catalog.from_products(products, embedder)
+    if settings.vectors_path:
+        catalog = load_saved_catalog(products, settings.vectors_path, embedder.dim)
+    else:
+        catalog = Catalog.from_products(products, embedder)
     if settings.index_backend == "qdrant":
         index = create_index(
             "qdrant",
@@ -115,7 +128,14 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
         await batcher.start()
         recommender = await asyncio.to_thread(_build_recommender, settings, model)
         app.state.s = AppState(settings, model, batcher, recommender)
-        logger.info("server ready", extra={"model": model.model_name, "dim": model.dim})
+        logger.info(
+            "server ready",
+            extra={
+                "model": model.model_name,
+                "dim": model.dim,
+                "web_page": "open /ui in a browser",
+            },
+        )
         try:
             yield
         finally:
@@ -277,6 +297,57 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             dietary=DietaryConstraints(vegan=vegan, lactose_free=lactose_free),
         )
         return await run_search(SearchRequest(query=q, k=k, constraints=constraints))
+
+    def summary(p: Product) -> dict[str, Any]:
+        return {
+            "id": p.id,
+            "product_name": p.product_name,
+            "brand": p.brand,
+            "categories": _untag(p.categories_hierarchy),
+            "allergens": _untag(p.allergens_hierarchy),
+            "traces": _untag(p.traces_hierarchy),
+            "labels": _untag(p.labels_tags),
+            "countries": _untag(p.countries_tags),
+            "ingredients": p.ingredients_text,
+            "nutriscore": p.nutriscore_grade,
+            "nova": p.nova_group,
+            "nutriments": p.nutriments,
+        }
+
+    @app.get("/products", dependencies=[Auth])
+    async def products(
+        q: str = "",
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> dict[str, Any]:
+        """Plain text lookup in the catalog (no embedding), so the web page can pick a product."""
+        rec = need_recommender()
+        total, page = rec.catalog.find(q, limit, offset)
+        return {"total": total, "items": [summary(p) for p in page]}
+
+    @app.post("/products/lookup", dependencies=[Auth])
+    async def products_lookup(req: ProductLookupRequest) -> dict[str, Any]:
+        """Details for known ids, in the order asked. Unknown ids are reported, not an error."""
+        rec = need_recommender()
+        found = [rec.catalog.products[rec.catalog.row_of(i)] for i in req.ids if i in rec.catalog]
+        return {
+            "items": [summary(p) for p in found],
+            "missing": [i for i in req.ids if i not in rec.catalog],
+        }
+
+    @app.get("/products/{product_id}", dependencies=[Auth])
+    async def product_detail(product_id: str) -> dict[str, Any]:
+        rec = need_recommender()
+        if product_id not in rec.catalog:
+            raise ApiError(404, f"unknown product id {product_id}", param="product_id")
+        return summary(rec.catalog.products[rec.catalog.row_of(product_id)])
+
+    app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/ui", include_in_schema=False)
+    async def web_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
 
     @app.get("/similar/{product_id}", dependencies=[Auth])
     async def similar(product_id: str, k: Annotated[int, Query(ge=1, le=50)] = 7) -> dict[str, Any]:

@@ -34,6 +34,9 @@ def serve(
     host: str | None = None,
     port: int | None = None,
     catalog: Annotated[str | None, typer.Option(help="Catalog JSONL to index")] = None,
+    vectors: Annotated[
+        str | None, typer.Option(help="Saved vectors.npy for the catalog, skips embedding")
+    ] = None,
     index: Annotated[str | None, typer.Option(help="Index backend for /v1/search")] = None,
     embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
 ) -> None:
@@ -43,7 +46,12 @@ def serve(
     from bitesmart_recsys.api import create_app
 
     settings = _settings(
-        host=host, port=port, catalog_path=catalog, index_backend=index, embedder_backend=embedder
+        host=host,
+        port=port,
+        catalog_path=catalog,
+        vectors_path=vectors,
+        index_backend=index,
+        embedder_backend=embedder,
     )
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_config=None)
 

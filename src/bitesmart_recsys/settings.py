@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     # Catalog and index used by /v1/search and /v1/recommend
     catalog_path: str | None = None
+    # Saved vectors (merged vectors.npy) for the catalog rows. They skip embedding at start-up.
+    vectors_path: str | None = None
     index_backend: str = "faiss_hnsw"
     qdrant_url: str | None = None
 

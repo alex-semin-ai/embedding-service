@@ -89,6 +89,10 @@ class IndexAddRequest(BaseModel):
     products: list[Product] = Field(min_length=1, max_length=500)
 
 
+class ProductLookupRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=100)
+
+
 class IndexAddResponse(BaseModel):
     added: int
     catalog_size: int

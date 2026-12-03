@@ -1,0 +1,48 @@
+demo-1    | 
+demo-1    | == 1. server is up: {'status': 'ok', 'model': 'intfloat/multilingual-e5-small', 'dim': 384, 'catalog_size': 2000, 'index': 'qdrant', 'extra': {}}
+demo-1    | 
+demo-1    | == 2. OpenAI-compatible /v1/embeddings
+demo-1    | dim=384 usage={'prompt_tokens': 31, 'total_tokens': 31}
+demo-1    | cosine(yogurt, yoghurt)=0.926  cosine(yogurt, chocolate)=0.793
+demo-1    | 
+demo-1    | == 3. dynamic batching, 48 concurrent single-text requests
+demo-1    | {"items": 51, "batches": 4, "max_batch": 32, "mean_batch": 12.75, "mean_queue_wait_ms": 4090.589}
+demo-1    | 
+demo-1    | == 4. filtered semantic search, vegan and without milk allergen
+demo-1    |   0.847  Pirkka peach soy yogurts
+demo-1    |   0.847  Pirkka peach soy yogurts
+demo-1    |   0.846  Pirkka peach soy yogurts
+demo-1    |   0.844  Knorr peach soy yogurts
+demo-1    |   0.844  Alnatura peach soy yogurts
+demo-1    | 
+demo-1    | == 5. substitution recommendation with hard constraints
+demo-1    | source: Fazer peach fruit yogurts (sugars 14.55 g/100g)
+demo-1    |   0.942  Fazer natural soy yogurts  sugars=5.95  ['Very similar to the product you chose']
+demo-1    |   0.936  Fazer natural soy yogurts  sugars=8.25  ['Very similar to the product you chose']
+demo-1    |   0.917  Kellogg's peach soy yogurts  sugars=4.45  ['Very similar to the product you chose']
+demo-1    |   0.913  Fazer vanilla soy drinks  sugars=1.9  ['Very similar to the product you chose']
+demo-1    |   0.912  Alnatura peach soy yogurts  sugars=5.45  ['Very similar to the product you chose']
+demo-1    | stats: {'index': 'qdrant', 'retrieved': 25, 'after_verification': 25, 'returned': 5, 'latency_ms': 263.879}
+demo-1    | 
+demo-1    | == 6. index benchmark on 5000 vectors
+demo-1    | WARNING clustering 5000 points to 282 centroids: please provide at least 10998 training points
+demo-1    | WARNING clustering 5000 points to 282 centroids: please provide at least 10998 training points
+demo-1    | {"ts": "2026-11-23T09:47:31.311+00:00", "level": "INFO", "logger": "bitesmart_recsys.indexes.qdrant_index",
+demo-1    | # Index benchmark (recall@10 vs latency and memory)
+demo-1    | 
+demo-1    | Dataset size n=5000. Latency is per single query, queries run one after another.
+demo-1    | 
+demo-1    | ## Filter `none` (selectivity 100.0%)
+demo-1    | 
+demo-1    | | index | build params | search params | recall@10 | p50 ms | p95 ms | p99 ms | QPS | index MB | build RSS MB | build s |
+demo-1    | |---|---|---|---|---|---|---|---|---|---|---|
+demo-1    | | faiss_flat | {} | {} | 1.000 | 1.65 | 3.21 | 3.88 | 522 | 7.3 | 8 | 2.8 |
+demo-1    | | faiss_hnsw | {'m': 32, 'ef_construction': 200} | {'ef_search': 16} | 0.939 | 0.32 | 1.19 | 1.80 | 1858 | 8.6 | 10 | 9.4 |
+demo-1    | | faiss_hnsw | {'m': 32, 'ef_construction': 200} | {'ef_search': 64} | 1.000 | 0.35 | 2.38 | 3.86 | 1534 | 8.6 | 10 | 9.4 |
+demo-1    | | faiss_hnsw | {'m': 32, 'ef_construction': 200} | {'ef_search': 256} | 1.000 | 0.81 | 5.80 | 11.91 | 619 | 8.6 | 10 | 9.4 |
+demo-1    | | faiss_ivf | {} | {'nprobe': 8} | 0.915 | 0.18 | 0.51 | 3.68 | 2854 | 7.8 | 18 | 1.2 |
+demo-1    | | faiss_ivf | {} | {'nprobe': 32} | 1.000 | 0.19 | 0.74 | 1.09 | 3838 | 7.8 | 18 | 1.2 |
+demo-1    | | faiss_ivf | {} | {'nprobe': 1} | 0.257 | 0.20 | 0.72 | 1.83 | 3284 | 7.8 | 18 | 1.2 |
+demo-1    | | hnswlib | {'m': 32, 'ef_construction': 200} | {'ef_search': 64} | 0.999 | 0.28 | 0.48 | 0.57 | 3146 | 9.2 | 12 | 4.0 |
+demo-1    | | hnswlib | {'m': 32, 'ef_construction': 200} | {'ef_search': 16} | 0.926 | 0.33 | 1.72 | 4.39 | 1685 | 9.2 | 12 | 4.0 |
+demo-1    | | hnswlib | {'m': 32, 'ef_construction': 200} | {'ef_search': 256} | 1.000 | 0.67 | 0.94 | 1.04 | 1430 | 9.2 | 12 | 4.0 |

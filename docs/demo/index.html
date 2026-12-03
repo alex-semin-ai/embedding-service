@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BiteSmart RecSys demo</title>
+<style>
+:root{
+  --bg:#f6f7f9;--panel:#fff;--ink:#16202b;--muted:#5d6b7a;--line:#dde2e8;--accent:#2563eb;
+  --good:#15803d;--warn:#b45309;--code:#0f172a;--codeink:#e2e8f0;
+  --c-numpy_exact:#64748b;--c-faiss_flat:#0891b2;--c-faiss_hnsw:#2563eb;--c-faiss_ivf:#d97706;
+  --c-hnswlib:#16a34a;--c-qdrant:#c026d3;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e141b;--panel:#161e27;--ink:#e6edf3;--muted:#93a1b0;--line:#27323e;--accent:#6ea8fe;
+  --good:#4ade80;--warn:#fbbf24;--code:#0a0f15;--codeink:#d6e0ea;
+  --c-numpy_exact:#94a3b8;--c-faiss_flat:#22d3ee;--c-faiss_hnsw:#60a5fa;--c-faiss_ivf:#fbbf24;
+  --c-hnswlib:#4ade80;--c-qdrant:#e879f9;}}
+:root[data-theme="dark"]{
+  --bg:#0e141b;--panel:#161e27;--ink:#e6edf3;--muted:#93a1b0;--line:#27323e;--accent:#6ea8fe;
+  --good:#4ade80;--warn:#fbbf24;--code:#0a0f15;--codeink:#d6e0ea;
+  --c-numpy_exact:#94a3b8;--c-faiss_flat:#22d3ee;--c-faiss_hnsw:#60a5fa;--c-faiss_ivf:#fbbf24;
+  --c-hnswlib:#4ade80;--c-qdrant:#e879f9;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,Segoe UI,Roboto,sans-serif}
+header{padding:28px 16px 8px;max-width:1080px;margin:0 auto}
+h1{font-size:28px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:5}
+nav .in{max-width:1080px;margin:0 auto;padding:0 16px;display:flex;gap:4px;overflow-x:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);
+  padding:12px 12px;font:inherit;cursor:pointer;white-space:nowrap}
+nav button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+main{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin:0 0 16px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.stat b{display:block;font-size:26px}
+.stat span{color:var(--muted);font-size:14px}
+h2{font-size:20px;margin:0 0 8px}h3{font-size:16px;margin:0 0 6px}
+p{margin:0 0 10px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.flow .box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);font-size:14px}
+.flow .arrow{color:var(--muted)}
+pre{background:var(--code);color:var(--codeink);padding:12px;border-radius:10px;overflow-x:auto;
+  font:13px/1.5 ui-monospace,Consolas,monospace;margin:8px 0 0;white-space:pre-wrap;word-break:break-word}
+.step{display:none}.step.on{display:block}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+select,button.pill,input[type=checkbox]{font:inherit}
+select{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+button.pill{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
+button.pill[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0}
+.legend button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;
+  padding:3px 10px;font-size:13px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.legend button[aria-pressed="false"]{opacity:.4}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+canvas{width:100%;height:380px;display:block}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+.tablewrap{overflow-x:auto}
+.note{color:var(--muted);font-size:14px}
+.tip{position:fixed;pointer-events:none;background:var(--panel);border:1px solid var(--line);
+  border-radius:8px;padding:6px 9px;font-size:13px;display:none;z-index:9;box-shadow:0 4px 14px #0003}
+.bar{height:8px;border-radius:4px;background:var(--accent);min-width:2px}
+.good{color:var(--good)}.warn{color:var(--warn)}
+@media (max-width:560px){h1{font-size:23px}canvas{height:300px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>BiteSmart RecSys</h1>
+  <p class="sub">OpenAI compatible embeddings server with dynamic batching, a comparison of vector indexes, and a product substitution recommender.</p>
+</header>
+<nav><div class="in" role="tablist" id="tabs"></div></nav>
+<main>
+
+<section id="overview">
+  <div class="card">
+    <h2>What the system does</h2>
+    <p>It turns product names into vectors, finds similar products quickly, and treats allergens and diets as hard rules. A vegan or milk free filter is never a soft score, so an unsafe product cannot be returned.</p>
+    <div class="flow" aria-label="Pipeline">
+      <span class="box">Client or OpenAI SDK</span><span class="arrow">to</span>
+      <span class="box">FastAPI <code>/v1/embeddings</code></span><span class="arrow">to</span>
+      <span class="box">Dynamic batcher</span><span class="arrow">to</span>
+      <span class="box">ONNX model e5-small, 384 d</span><span class="arrow">to</span>
+      <span class="box">Vector index with filters</span><span class="arrow">to</span>
+      <span class="box">Hard constraint check, scoring, reasons</span>
+    </div>
+  </div>
+  <div class="grid" id="stats"></div>
+  <div class="card" style="margin-top:16px">
+    <h2>About this page</h2>
+    <p>This page runs offline and needs no Docker. The tour and all charts show real output from the project. The tour is a captured run of the compose demo and the charts come from the Kaggle benchmark over 100,000 Open Food Facts products.</p>
+    <p class="note">The page does not run the model itself. To talk to the live server, see the last tab.</p>
+  </div>
+</section>
+
+<section id="tour">
+  <div class="card">
+    <h2>Scripted tour of the live system</h2>
+    <p>This is the output of the one command demo, step by step. Use the buttons to move through it.</p>
+    <div class="controls" id="tourbtns"></div>
+    <div id="tourbody"></div>
+  </div>
+</section>
+
+<section id="bench">
+  <div class="card">
+    <h2>Index benchmark explorer</h2>
+    <div class="controls">
+      <label>Stage <select id="stage">
+        <option value="f1">F1 Recall against latency (99K vectors, no filter)</option>
+        <option value="f2">F2 Latency against collection size</option>
+        <option value="f3">F3 Behaviour under metadata filters</option>
+      </select></label>
+      <label id="effortWrap">Search effort <select id="effort">
+        <option value="0">Low</option><option value="1" selected>Medium</option><option value="2">High</option>
+      </select></label>
+      <label id="familyWrap">Filter type <select id="family">
+        <option value="random">Random subset of products</option><option value="category">Product category</option>
+      </select></label>
+      <label id="metricWrap">Y axis <select id="metric">
+        <option value="recall_at_k">Recall@10</option><option value="p50_ms">p50 latency (ms)</option>
+      </select></label>
+    </div>
+    <canvas id="chart" role="img" aria-label="Benchmark chart"></canvas>
+    <div class="legend" id="legend"></div>
+    <p class="note" id="chartnote"></p>
+  </div>
+  <div class="card">
+    <h3>Rows behind the chart</h3>
+    <div class="tablewrap"><table id="benchtable"></table></div>
+  </div>
+</section>
+
+<section id="quality">
+  <div class="card">
+    <h2>Search quality with approximate indexes (F5)</h2>
+    <p>Task A looks up a product from a noisy version of its name. Task B finds the substitutes chosen in the thesis. Higher is better. An approximate index loses only a little against exact search, and Task B is hard for every method.</p>
+    <div class="controls">
+      <label>Metric <select id="qmetric">
+        <option value="A_mrr@10">Task A MRR@10</option><option value="A_hit@1">Task A hit@1</option>
+        <option value="A_recall@10">Task A recall@10</option><option value="A_ndcg@10">Task A nDCG@10</option>
+        <option value="B_mrr@10">Task B MRR@10</option><option value="B_recall@10">Task B recall@10</option>
+        <option value="B_ndcg@10">Task B nDCG@10</option>
+      </select></label>
+    </div>
+    <div class="tablewrap"><table id="qtable"></table></div>
+  </div>
+</section>
+
+<section id="conclusions">
+  <div class="card">
+    <h2>Conclusions</h2>
+    <ul id="concl"></ul>
+  </div>
+  <div class="card">
+    <h2>Run the live system</h2>
+    <p>The published image is public on Docker Hub. With Docker running, use these two commands.</p>
+    <pre>docker pull seminaleksandr/bitesmart-recsys:latest
+docker run --rm -p 8000:8000 -e BITESMART_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx seminaleksandr/bitesmart-recsys:latest</pre>
+    <p style="margin-top:12px">The full demo with Qdrant and the scripted tour runs with one command from the repository.</p>
+    <pre>docker compose --profile demo up --build --abort-on-container-exit --exit-code-from demo</pre>
+    <p class="note" style="margin-top:12px">Limits. The Kaggle benchmark ran each point once on a shared CPU with one query at a time. Qdrant is measured over HTTP, so its latency is not comparable with the in-process libraries.</p>
+  </div>
+</section>
+
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const D = {"f1": [{"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 7.891, "p95_ms": 9.284, "p99_ms": 11.868, "qps": 123.5, "index_mb": 145.02, "build_rss_mb": 0.0}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 0.145, "recall_at_k": 1.0, "p50_ms": 12.204, "p95_ms": 14.258, "p99_ms": 18.949, "qps": 79.8, "index_mb": 145.02, "build_rss_mb": 145.0}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 22.534, "recall_at_k": 0.9352, "p50_ms": 0.121, "p95_ms": 0.187, "p99_ms": 0.235, "qps": 7680.1, "index_mb": 158.65, "build_rss_mb": 161.7}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 22.534, "recall_at_k": 0.9697, "p50_ms": 0.18, "p95_ms": 0.269, "p99_ms": 0.36, "qps": 5196.3, "index_mb": 158.65, "build_rss_mb": 161.7}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 22.534, "recall_at_k": 0.9842, "p50_ms": 0.277, "p95_ms": 0.391, "p99_ms": 0.457, "qps": 3483.3, "index_mb": 158.65, "build_rss_mb": 161.7}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 22.534, "recall_at_k": 0.9929, "p50_ms": 0.459, "p95_ms": 0.634, "p99_ms": 0.737, "qps": 2120.7, "index_mb": 158.65, "build_rss_mb": 161.7}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 22.534, "recall_at_k": 0.9968, "p50_ms": 0.823, "p95_ms": 1.123, "p99_ms": 1.293, "qps": 1185.1, "index_mb": 158.65, "build_rss_mb": 161.7}, {"index": "faiss_hnsw", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 24.433, "recall_at_k": 0.9487, "p50_ms": 0.141, "p95_ms": 0.222, "p99_ms": 0.267, "qps": 6643.5, "index_mb": 170.72, "build_rss_mb": 173.6}, {"index": "faiss_hnsw", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 24.433, "recall_at_k": 0.9743, "p50_ms": 0.199, "p95_ms": 0.3, "p99_ms": 0.353, "qps": 4780.5, "index_mb": 170.72, "build_rss_mb": 173.6}, {"index": "faiss_hnsw", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 24.433, "recall_at_k": 0.9864, "p50_ms": 0.303, "p95_ms": 0.452, "p99_ms": 0.536, "qps": 3131.5, "index_mb": 170.72, "build_rss_mb": 173.6}, {"index": "faiss_hnsw", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 24.433, "recall_at_k": 0.9947, "p50_ms": 0.538, "p95_ms": 0.862, "p99_ms": 1.048, "qps": 1755.6, "index_mb": 170.72, "build_rss_mb": 173.6}, {"index": "faiss_hnsw", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 24.433, "recall_at_k": 0.9974, "p50_ms": 0.893, "p95_ms": 1.302, "p99_ms": 1.498, "qps": 1072.8, "index_mb": 170.72, "build_rss_mb": 173.6}, {"index": "faiss_hnsw", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.73, "recall_at_k": 0.9487, "p50_ms": 0.158, "p95_ms": 0.251, "p99_ms": 0.345, "qps": 5886.6, "index_mb": 194.88, "build_rss_mb": 197.8}, {"index": "faiss_hnsw", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.73, "recall_at_k": 0.9776, "p50_ms": 0.214, "p95_ms": 0.321, "p99_ms": 0.383, "qps": 4457.3, "index_mb": 194.88, "build_rss_mb": 197.8}, {"index": "faiss_hnsw", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.73, "recall_at_k": 0.9883, "p50_ms": 0.32, "p95_ms": 0.48, "p99_ms": 0.557, "qps": 3006.4, "index_mb": 194.88, "build_rss_mb": 197.8}, {"index": "faiss_hnsw", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.73, "recall_at_k": 0.995, "p50_ms": 0.542, "p95_ms": 0.824, "p99_ms": 0.996, "qps": 1764.5, "index_mb": 194.88, "build_rss_mb": 197.8}, {"index": "faiss_hnsw", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.73, "recall_at_k": 0.9984, "p50_ms": 0.919, "p95_ms": 1.367, "p99_ms": 1.578, "qps": 1042.5, "index_mb": 194.88, "build_rss_mb": 197.8}, {"index": "faiss_ivf", "build_params": "{'nlist': 256}", "search_params": "{'nprobe': 1}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 1.673, "recall_at_k": 0.7376, "p50_ms": 0.155, "p95_ms": 0.315, "p99_ms": 0.481, "qps": 5501.8, "index_mb": 146.15, "build_rss_mb": 205.6}, {"index": "faiss_ivf", "build_params": "{'nlist': 256}", "search_params": "{'nprobe': 4}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 1.673, "recall_at_k": 0.9164, "p50_ms": 0.415, "p95_ms": 0.644, "p99_ms": 0.737, "qps": 2316.8, "index_mb": 146.15, "build_rss_mb": 205.6}, {"index": "faiss_ivf", "build_params": "{'nlist': 256}", "search_params": "{'nprobe': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 1.673, "recall_at_k": 0.9856, "p50_ms": 1.285, "p95_ms": 1.688, "p99_ms": 1.962, "qps": 766.7, "index_mb": 146.15, "build_rss_mb": 205.6}, {"index": "faiss_ivf", "build_params": "{'nlist': 256}", "search_params": "{'nprobe': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 1.673, "recall_at_k": 0.9987, "p50_ms": 4.61, "p95_ms": 5.332, "p99_ms": 5.896, "qps": 215.7, "index_mb": 146.15, "build_rss_mb": 205.6}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 1}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 7.676, "recall_at_k": 0.6853, "p50_ms": 0.151, "p95_ms": 0.216, "p99_ms": 0.298, "qps": 6091.8, "index_mb": 147.28, "build_rss_mb": 200.8}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 4}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 7.676, "recall_at_k": 0.8767, "p50_ms": 0.223, "p95_ms": 0.313, "p99_ms": 0.378, "qps": 4283.9, "index_mb": 147.28, "build_rss_mb": 200.8}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 7.676, "recall_at_k": 0.96, "p50_ms": 0.484, "p95_ms": 0.691, "p99_ms": 0.829, "qps": 1961.7, "index_mb": 147.28, "build_rss_mb": 200.8}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 7.676, "recall_at_k": 0.9937, "p50_ms": 1.403, "p95_ms": 1.799, "p99_ms": 2.075, "qps": 693.6, "index_mb": 147.28, "build_rss_mb": 200.8}, {"index": "faiss_ivf", "build_params": "{'nlist': 4096}", "search_params": "{'nprobe': 1}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.965, "recall_at_k": 0.6153, "p50_ms": 0.393, "p95_ms": 0.484, "p99_ms": 0.602, "qps": 2447.5, "index_mb": 151.81, "build_rss_mb": 199.7}, {"index": "faiss_ivf", "build_params": "{'nlist': 4096}", "search_params": "{'nprobe': 4}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.965, "recall_at_k": 0.8488, "p50_ms": 0.429, "p95_ms": 0.561, "p99_ms": 0.712, "qps": 2225.6, "index_mb": 151.81, "build_rss_mb": 199.7}, {"index": "faiss_ivf", "build_params": "{'nlist': 4096}", "search_params": "{'nprobe': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.965, "recall_at_k": 0.9428, "p50_ms": 0.514, "p95_ms": 0.611, "p99_ms": 0.717, "qps": 1898.5, "index_mb": 151.81, "build_rss_mb": 199.7}, {"index": "faiss_ivf", "build_params": "{'nlist': 4096}", "search_params": "{'nprobe': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.965, "recall_at_k": 0.9824, "p50_ms": 0.891, "p95_ms": 1.186, "p99_ms": 1.544, "qps": 1071.3, "index_mb": 151.81, "build_rss_mb": 199.7}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.473, "recall_at_k": 0.9286, "p50_ms": 0.126, "p95_ms": 0.288, "p99_ms": 0.521, "qps": 6752.6, "index_mb": 163.9, "build_rss_mb": 173.7}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.473, "recall_at_k": 0.9662, "p50_ms": 0.18, "p95_ms": 0.375, "p99_ms": 0.537, "qps": 4855.9, "index_mb": 163.9, "build_rss_mb": 173.7}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.473, "recall_at_k": 0.9849, "p50_ms": 0.269, "p95_ms": 0.426, "p99_ms": 0.596, "qps": 3486.6, "index_mb": 163.9, "build_rss_mb": 173.7}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.473, "recall_at_k": 0.9932, "p50_ms": 0.458, "p95_ms": 0.747, "p99_ms": 0.944, "qps": 2056.7, "index_mb": 163.9, "build_rss_mb": 173.7}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 25.473, "recall_at_k": 0.9964, "p50_ms": 0.776, "p95_ms": 1.2, "p99_ms": 1.509, "qps": 1229.5, "index_mb": 163.9, "build_rss_mb": 173.7}, {"index": "hnswlib", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 27.249, "recall_at_k": 0.9432, "p50_ms": 0.154, "p95_ms": 0.506, "p99_ms": 0.865, "qps": 4836.4, "index_mb": 182.03, "build_rss_mb": 185.8}, {"index": "hnswlib", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 27.249, "recall_at_k": 0.9705, "p50_ms": 0.224, "p95_ms": 0.631, "p99_ms": 1.16, "qps": 3482.1, "index_mb": 182.03, "build_rss_mb": 185.8}, {"index": "hnswlib", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 27.249, "recall_at_k": 0.9883, "p50_ms": 0.366, "p95_ms": 0.849, "p99_ms": 1.231, "qps": 2308.5, "index_mb": 182.03, "build_rss_mb": 185.8}, {"index": "hnswlib", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 27.249, "recall_at_k": 0.9945, "p50_ms": 0.545, "p95_ms": 1.015, "p99_ms": 1.36, "qps": 1654.3, "index_mb": 182.03, "build_rss_mb": 185.8}, {"index": "hnswlib", "build_params": "{'m': 32, 'ef_construction': 200}", "search_params": "{'ef_search': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 27.249, "recall_at_k": 0.9972, "p50_ms": 0.92, "p95_ms": 1.522, "p99_ms": 2.015, "qps": 1030.1, "index_mb": 182.03, "build_rss_mb": 185.8}, {"index": "hnswlib", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.564, "recall_at_k": 0.9479, "p50_ms": 0.15, "p95_ms": 0.325, "p99_ms": 0.599, "qps": 5655.1, "index_mb": 218.28, "build_rss_mb": 209.8}, {"index": "hnswlib", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.564, "recall_at_k": 0.9739, "p50_ms": 0.206, "p95_ms": 0.347, "p99_ms": 0.498, "qps": 4463.1, "index_mb": 218.28, "build_rss_mb": 209.8}, {"index": "hnswlib", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.564, "recall_at_k": 0.9887, "p50_ms": 0.319, "p95_ms": 0.516, "p99_ms": 0.612, "qps": 2976.5, "index_mb": 218.28, "build_rss_mb": 209.8}, {"index": "hnswlib", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.564, "recall_at_k": 0.995, "p50_ms": 0.535, "p95_ms": 0.888, "p99_ms": 1.153, "qps": 1756.7, "index_mb": 218.28, "build_rss_mb": 209.8}, {"index": "hnswlib", "build_params": "{'m': 64, 'ef_construction': 200}", "search_params": "{'ef_search': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 30.564, "recall_at_k": 0.9974, "p50_ms": 1.019, "p95_ms": 1.832, "p99_ms": 2.433, "qps": 906.4, "index_mb": 218.28, "build_rss_mb": 209.8}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m16'}", "search_params": "{'hnsw_ef': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 227.391, "recall_at_k": 0.9777, "p50_ms": 4.543, "p95_ms": 5.534, "p99_ms": 6.142, "qps": 214.1, "index_mb": "", "build_rss_mb": 255.8}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m16'}", "search_params": "{'hnsw_ef': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 227.391, "recall_at_k": 0.9904, "p50_ms": 4.887, "p95_ms": 5.753, "p99_ms": 6.51, "qps": 200.4, "index_mb": "", "build_rss_mb": 255.8}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m16'}", "search_params": "{'hnsw_ef': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 227.391, "recall_at_k": 0.9972, "p50_ms": 5.334, "p95_ms": 6.271, "p99_ms": 6.902, "qps": 184.3, "index_mb": "", "build_rss_mb": 255.8}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m16'}", "search_params": "{'hnsw_ef': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 227.391, "recall_at_k": 0.9994, "p50_ms": 6.195, "p95_ms": 7.002, "p99_ms": 7.591, "qps": 159.9, "index_mb": "", "build_rss_mb": 255.8}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m16'}", "search_params": "{'hnsw_ef': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 227.391, "recall_at_k": 0.9999, "p50_ms": 7.748, "p95_ms": 9.402, "p99_ms": 10.613, "qps": 126.8, "index_mb": "", "build_rss_mb": 255.8}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 32, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m32'}", "search_params": "{'hnsw_ef': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 203.245, "recall_at_k": 0.986, "p50_ms": 4.865, "p95_ms": 5.917, "p99_ms": 6.737, "qps": 201.7, "index_mb": "", "build_rss_mb": 235.5}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 32, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m32'}", "search_params": "{'hnsw_ef': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 203.245, "recall_at_k": 0.994, "p50_ms": 5.081, "p95_ms": 5.955, "p99_ms": 6.457, "qps": 193.6, "index_mb": "", "build_rss_mb": 235.5}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 32, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m32'}", "search_params": "{'hnsw_ef': 64}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 203.245, "recall_at_k": 0.9984, "p50_ms": 5.758, "p95_ms": 6.734, "p99_ms": 7.499, "qps": 172.0, "index_mb": "", "build_rss_mb": 235.5}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 32, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m32'}", "search_params": "{'hnsw_ef': 128}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 203.245, "recall_at_k": 0.9997, "p50_ms": 6.628, "p95_ms": 7.924, "p99_ms": 8.77, "qps": 148.8, "index_mb": "", "build_rss_mb": 235.5}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 32, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f1_m32'}", "search_params": "{'hnsw_ef': 256}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 203.245, "recall_at_k": 0.9999, "p50_ms": 8.008, "p95_ms": 9.906, "p99_ms": 10.731, "qps": 122.6, "index_mb": "", "build_rss_mb": 235.5}], "f2": [{"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 10000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 0.552, "p95_ms": 0.89, "p99_ms": 1.323, "qps": 1663.3, "index_mb": 14.65, "build_rss_mb": 0.0}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 10000.0, "build_s": 0.007, "recall_at_k": 1.0, "p50_ms": 1.089, "p95_ms": 2.064, "p99_ms": 4.158, "qps": 799.1, "index_mb": 14.65, "build_rss_mb": 14.7}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 10000.0, "build_s": 1.186, "recall_at_k": 0.9837, "p50_ms": 0.137, "p95_ms": 0.188, "p99_ms": 0.229, "qps": 6941.8, "index_mb": 16.02, "build_rss_mb": 16.7}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "none", "selectivity": 1.0, "n": 10000.0, "build_s": 0.784, "recall_at_k": 0.9408, "p50_ms": 0.191, "p95_ms": 0.252, "p99_ms": 0.318, "qps": 4969.3, "index_mb": 16.23, "build_rss_mb": 36.8}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 50000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 4.258, "p95_ms": 4.908, "p99_ms": 5.593, "qps": 229.7, "index_mb": 73.24, "build_rss_mb": 0.0}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 50000.0, "build_s": 0.076, "recall_at_k": 1.0, "p50_ms": 6.393, "p95_ms": 8.75, "p99_ms": 11.142, "qps": 147.7, "index_mb": 73.24, "build_rss_mb": 73.6}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 50000.0, "build_s": 9.933, "recall_at_k": 0.9751, "p50_ms": 0.171, "p95_ms": 0.244, "p99_ms": 0.284, "qps": 5568.3, "index_mb": 80.12, "build_rss_mb": 80.6}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "none", "selectivity": 1.0, "n": 50000.0, "build_s": 3.828, "recall_at_k": 0.9565, "p50_ms": 0.33, "p95_ms": 0.457, "p99_ms": 0.574, "qps": 2895.2, "index_mb": 75.13, "build_rss_mb": 104.9}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 8.002, "p95_ms": 9.027, "p99_ms": 11.314, "qps": 122.4, "index_mb": 145.02, "build_rss_mb": 0.0}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 0.144, "recall_at_k": 1.0, "p50_ms": 12.199, "p95_ms": 13.939, "p99_ms": 16.939, "qps": 80.4, "index_mb": 145.02, "build_rss_mb": 145.0}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 22.188, "recall_at_k": 0.9697, "p50_ms": 0.188, "p95_ms": 0.304, "p99_ms": 0.555, "qps": 4844.4, "index_mb": 158.65, "build_rss_mb": 160.3}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 7.842, "recall_at_k": 0.96, "p50_ms": 0.492, "p95_ms": 0.697, "p99_ms": 0.889, "qps": 1938.8, "index_mb": 147.28, "build_rss_mb": 200.4}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 10000.0, "build_s": 1.327, "recall_at_k": 0.9861, "p50_ms": 0.131, "p95_ms": 0.26, "p99_ms": 0.357, "qps": 6693.3, "index_mb": 16.56, "build_rss_mb": 19.2}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 50000.0, "build_s": 10.447, "recall_at_k": 0.9769, "p50_ms": 0.155, "p95_ms": 0.224, "p99_ms": 0.276, "qps": 6144.2, "index_mb": 82.78, "build_rss_mb": 88.3}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 23.181, "recall_at_k": 0.9663, "p50_ms": 0.161, "p95_ms": 0.243, "p99_ms": 0.292, "qps": 5929.6, "index_mb": 163.9, "build_rss_mb": 173.7}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f2_10000'}", "search_params": "{'hnsw_ef': 16}", "filter": "none", "selectivity": 1.0, "n": 10000.0, "build_s": 23.628, "recall_at_k": 1.0, "p50_ms": 5.754, "p95_ms": 7.078, "p99_ms": 8.308, "qps": 169.6, "index_mb": "", "build_rss_mb": 62.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f2_50000'}", "search_params": "{'hnsw_ef': 16}", "filter": "none", "selectivity": 1.0, "n": 50000.0, "build_s": 56.299, "recall_at_k": 0.9748, "p50_ms": 4.579, "p95_ms": 5.912, "p99_ms": 7.092, "qps": 210.1, "index_mb": "", "build_rss_mb": 105.3}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f2_99000'}", "search_params": "{'hnsw_ef': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 214.099, "recall_at_k": 0.9774, "p50_ms": 4.511, "p95_ms": 5.399, "p99_ms": 6.153, "qps": 216.2, "index_mb": "", "build_rss_mb": 234.7}], "f3": [{"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 7.895, "p95_ms": 9.666, "p99_ms": 13.048, "qps": 121.5, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "random_50pct", "selectivity": 0.4999, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.316, "p95_ms": 10.563, "p99_ms": 13.853, "qps": 105.1, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "random_10pct", "selectivity": 0.0992, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.314, "p95_ms": 11.445, "p99_ms": 13.398, "qps": 104.1, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "random_1pct", "selectivity": 0.0097, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.282, "p95_ms": 10.772, "p99_ms": 12.837, "qps": 105.1, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "random_0.1pct", "selectivity": 0.0009, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.162, "p95_ms": 10.383, "p99_ms": 12.187, "qps": 106.9, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "category_50pct", "selectivity": 0.3172, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.281, "p95_ms": 10.56, "p99_ms": 13.789, "qps": 105.3, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "category_10pct", "selectivity": 0.0974, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.243, "p95_ms": 11.193, "p99_ms": 13.288, "qps": 105.2, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "category_1pct", "selectivity": 0.01, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.123, "p95_ms": 10.247, "p99_ms": 12.03, "qps": 107.4, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "filter": "category_0.1pct", "selectivity": 0.001, "n": 99000.0, "build_s": 0.0, "recall_at_k": 1.0, "p50_ms": 9.174, "p95_ms": 10.435, "p99_ms": 13.28, "qps": 106.5, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 11.864, "p95_ms": 13.532, "p99_ms": 16.713, "qps": 82.4, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "random_50pct", "selectivity": 0.4999, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 10.831, "p95_ms": 11.724, "p99_ms": 12.58, "qps": 91.4, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "random_10pct", "selectivity": 0.0992, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 3.241, "p95_ms": 3.887, "p99_ms": 4.436, "qps": 300.9, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "random_1pct", "selectivity": 0.0097, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 0.576, "p95_ms": 0.636, "p99_ms": 0.734, "qps": 1707.3, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "random_0.1pct", "selectivity": 0.0009, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 0.379, "p95_ms": 0.433, "p99_ms": 0.509, "qps": 2575.6, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "category_50pct", "selectivity": 0.3172, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 7.867, "p95_ms": 8.702, "p99_ms": 9.475, "qps": 125.3, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "category_10pct", "selectivity": 0.0974, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 3.223, "p95_ms": 3.779, "p99_ms": 4.551, "qps": 304.1, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "category_1pct", "selectivity": 0.01, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 0.597, "p95_ms": 0.786, "p99_ms": 1.041, "qps": 1589.7, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_flat", "build_params": "{}", "search_params": "{}", "filter": "category_0.1pct", "selectivity": 0.001, "n": 99000.0, "build_s": 0.162, "recall_at_k": 1.0, "p50_ms": 0.382, "p95_ms": 0.469, "p99_ms": 0.62, "qps": 2520.4, "index_mb": 145.02, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.9697, "p50_ms": 0.173, "p95_ms": 0.249, "p99_ms": 0.324, "qps": 5464.0, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_50pct", "selectivity": 0.4999, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.9667, "p50_ms": 0.234, "p95_ms": 0.344, "p99_ms": 0.488, "qps": 3989.4, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_10pct", "selectivity": 0.0992, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.7669, "p50_ms": 0.226, "p95_ms": 0.312, "p99_ms": 0.406, "qps": 4238.0, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_1pct", "selectivity": 0.0097, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.2158, "p50_ms": 0.228, "p95_ms": 0.358, "p99_ms": 0.466, "qps": 4051.0, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_0.1pct", "selectivity": 0.0009, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.0332, "p50_ms": 0.233, "p95_ms": 0.41, "p99_ms": 0.486, "qps": 3796.5, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_50pct", "selectivity": 0.3172, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.4506, "p50_ms": 0.225, "p95_ms": 0.319, "p99_ms": 0.425, "qps": 4215.3, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_10pct", "selectivity": 0.0974, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.2688, "p50_ms": 0.221, "p95_ms": 0.314, "p99_ms": 0.382, "qps": 4299.2, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_1pct", "selectivity": 0.01, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.0587, "p50_ms": 0.226, "p95_ms": 0.342, "p99_ms": 0.499, "qps": 4099.4, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_0.1pct", "selectivity": 0.001, "n": 99000.0, "build_s": 22.195, "recall_at_k": 0.0137, "p50_ms": 0.223, "p95_ms": 0.32, "p99_ms": 0.401, "qps": 4258.3, "index_mb": 158.65, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.96, "p50_ms": 0.48, "p95_ms": 0.689, "p99_ms": 0.889, "qps": 1986.9, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "random_50pct", "selectivity": 0.4999, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.9544, "p50_ms": 0.435, "p95_ms": 0.588, "p99_ms": 0.702, "qps": 2207.7, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "random_10pct", "selectivity": 0.0992, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.911, "p50_ms": 0.275, "p95_ms": 0.358, "p99_ms": 0.428, "qps": 3494.2, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "random_1pct", "selectivity": 0.0097, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.6062, "p50_ms": 0.217, "p95_ms": 0.327, "p99_ms": 0.465, "qps": 4242.6, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "random_0.1pct", "selectivity": 0.0009, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.1636, "p50_ms": 0.196, "p95_ms": 0.244, "p99_ms": 0.35, "qps": 4833.9, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "category_50pct", "selectivity": 0.3172, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.5231, "p50_ms": 0.256, "p95_ms": 0.687, "p99_ms": 0.825, "qps": 2864.9, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "category_10pct", "selectivity": 0.0974, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.3581, "p50_ms": 0.222, "p95_ms": 0.525, "p99_ms": 0.669, "qps": 3805.6, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "category_1pct", "selectivity": 0.01, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.0632, "p50_ms": 0.206, "p95_ms": 0.36, "p99_ms": 0.6, "qps": 4276.6, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "filter": "category_0.1pct", "selectivity": 0.001, "n": 99000.0, "build_s": 7.854, "recall_at_k": 0.0039, "p50_ms": 0.196, "p95_ms": 0.242, "p99_ms": 0.351, "qps": 4833.5, "index_mb": 147.28, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9661, "p50_ms": 0.16, "p95_ms": 0.241, "p99_ms": 0.282, "qps": 5950.8, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_50pct", "selectivity": 0.4999, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9855, "p50_ms": 0.354, "p95_ms": 0.533, "p99_ms": 0.617, "qps": 2709.2, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_10pct", "selectivity": 0.0992, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9965, "p50_ms": 1.202, "p95_ms": 1.745, "p99_ms": 2.021, "qps": 809.2, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_1pct", "selectivity": 0.0097, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9983, "p50_ms": 8.661, "p95_ms": 12.972, "p99_ms": 14.93, "qps": 111.4, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "random_0.1pct", "selectivity": 0.0009, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9999, "p50_ms": 62.802, "p95_ms": 74.842, "p99_ms": 83.683, "qps": 15.8, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_50pct", "selectivity": 0.3172, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9405, "p50_ms": 2.646, "p95_ms": 11.522, "p99_ms": 14.392, "qps": 261.9, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_10pct", "selectivity": 0.0974, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9577, "p50_ms": 5.656, "p95_ms": 15.492, "p99_ms": 19.534, "qps": 153.3, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_1pct", "selectivity": 0.01, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9893, "p50_ms": 22.682, "p95_ms": 50.694, "p99_ms": 60.683, "qps": 41.0, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "filter": "category_0.1pct", "selectivity": 0.001, "n": 99000.0, "build_s": 24.17, "recall_at_k": 0.9996, "p50_ms": 47.131, "p95_ms": 79.216, "p99_ms": 92.671, "qps": 21.5, "index_mb": 163.9, "build_rss_mb": ""}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "none", "selectivity": 1.0, "n": 99000.0, "build_s": 305.566, "recall_at_k": 0.9843, "p50_ms": 4.76, "p95_ms": 6.212, "p99_ms": 7.17, "qps": 202.4, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "random_50pct", "selectivity": 0.4999, "n": 99000.0, "build_s": 305.566, "recall_at_k": 0.9876, "p50_ms": 5.171, "p95_ms": 6.312, "p99_ms": 7.2, "qps": 189.0, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "random_10pct", "selectivity": 0.0992, "n": 99000.0, "build_s": 305.566, "recall_at_k": 1.0, "p50_ms": 7.089, "p95_ms": 8.31, "p99_ms": 9.439, "qps": 139.3, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "random_1pct", "selectivity": 0.0097, "n": 99000.0, "build_s": 305.566, "recall_at_k": 1.0, "p50_ms": 4.598, "p95_ms": 5.682, "p99_ms": 6.35, "qps": 212.4, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "random_0.1pct", "selectivity": 0.0009, "n": 99000.0, "build_s": 305.566, "recall_at_k": 1.0, "p50_ms": 4.188, "p95_ms": 5.015, "p99_ms": 5.77, "qps": 233.8, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "category_50pct", "selectivity": 0.3172, "n": 99000.0, "build_s": 305.566, "recall_at_k": 0.8469, "p50_ms": 5.268, "p95_ms": 6.266, "p99_ms": 7.154, "qps": 186.6, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "category_10pct", "selectivity": 0.0974, "n": 99000.0, "build_s": 305.566, "recall_at_k": 1.0, "p50_ms": 6.742, "p95_ms": 7.832, "p99_ms": 8.762, "qps": 146.8, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "category_1pct", "selectivity": 0.01, "n": 99000.0, "build_s": 305.566, "recall_at_k": 1.0, "p50_ms": 4.713, "p95_ms": 5.892, "p99_ms": 6.644, "qps": 206.7, "index_mb": "", "build_rss_mb": 263.9}, {"index": "qdrant", "build_params": "{'url': 'http://127.0.0.1:6333', 'm': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'bench_real_qdrant_E2_20261122_125825_f3'}", "search_params": "{'hnsw_ef': 16}", "filter": "category_0.1pct", "selectivity": 0.001, "n": 99000.0, "build_s": 305.566, "recall_at_k": 1.0, "p50_ms": 4.203, "p95_ms": 5.231, "p99_ms": 5.71, "qps": 232.2, "index_mb": "", "build_rss_mb": 263.9}], "f5": [{"index": "numpy_exact", "build_params": "{}", "search_params": "{}", "build_s": 0.0, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.652, "A_hit@1": 0.582, "A_hit@5": 0.75, "A_hit@10": 0.805, "A_recall@10": 0.7164, "A_ndcg@10": 0.6545, "B_mrr@10": 0.0182, "B_hit@1": 0.0104, "B_hit@5": 0.0313, "B_hit@10": 0.0392, "B_recall@10": 0.0137, "B_ndcg@10": 0.0123}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "build_s": 19.11, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.4082, "A_hit@1": 0.372, "A_hit@5": 0.46, "A_hit@10": 0.48, "A_recall@10": 0.4161, "A_ndcg@10": 0.3989, "B_mrr@10": 0.0184, "B_hit@1": 0.0104, "B_hit@5": 0.0313, "B_hit@10": 0.0397, "B_recall@10": 0.0137, "B_ndcg@10": 0.0124}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "build_s": 19.11, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.4609, "A_hit@1": 0.417, "A_hit@5": 0.518, "A_hit@10": 0.548, "A_recall@10": 0.4763, "A_ndcg@10": 0.4528, "B_mrr@10": 0.0184, "B_hit@1": 0.0104, "B_hit@5": 0.0313, "B_hit@10": 0.0402, "B_recall@10": 0.0139, "B_ndcg@10": 0.0125}, {"index": "faiss_hnsw", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "build_s": 19.11, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.5377, "A_hit@1": 0.48, "A_hit@5": 0.615, "A_hit@10": 0.656, "A_recall@10": 0.5739, "A_ndcg@10": 0.5344, "B_mrr@10": 0.0183, "B_hit@1": 0.0104, "B_hit@5": 0.0313, "B_hit@10": 0.0397, "B_recall@10": 0.0138, "B_ndcg@10": 0.0124}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 1}", "build_s": 8.98, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.1755, "A_hit@1": 0.161, "A_hit@5": 0.195, "A_hit@10": 0.204, "A_recall@10": 0.1632, "A_ndcg@10": 0.1669, "B_mrr@10": 0.0175, "B_hit@1": 0.0109, "B_hit@5": 0.0283, "B_hit@10": 0.0363, "B_recall@10": 0.0133, "B_ndcg@10": 0.0122}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 4}", "build_s": 8.98, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.3124, "A_hit@1": 0.288, "A_hit@5": 0.349, "A_hit@10": 0.361, "A_recall@10": 0.297, "A_ndcg@10": 0.2993, "B_mrr@10": 0.0178, "B_hit@1": 0.0104, "B_hit@5": 0.0298, "B_hit@10": 0.0373, "B_recall@10": 0.0131, "B_ndcg@10": 0.0121}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 16}", "build_s": 8.98, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.4379, "A_hit@1": 0.403, "A_hit@5": 0.485, "A_hit@10": 0.518, "A_recall@10": 0.4389, "A_ndcg@10": 0.4253, "B_mrr@10": 0.0179, "B_hit@1": 0.0099, "B_hit@5": 0.0308, "B_hit@10": 0.0392, "B_recall@10": 0.0139, "B_ndcg@10": 0.0125}, {"index": "faiss_ivf", "build_params": "{'nlist': 1024}", "search_params": "{'nprobe': 64}", "build_s": 8.98, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.5354, "A_hit@1": 0.486, "A_hit@5": 0.598, "A_hit@10": 0.643, "A_recall@10": 0.5536, "A_ndcg@10": 0.5259, "B_mrr@10": 0.0178, "B_hit@1": 0.0099, "B_hit@5": 0.0308, "B_hit@10": 0.0387, "B_recall@10": 0.0136, "B_ndcg@10": 0.0123}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 16}", "build_s": 20.19, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.3671, "A_hit@1": 0.331, "A_hit@5": 0.418, "A_hit@10": 0.433, "A_recall@10": 0.3734, "A_ndcg@10": 0.3615, "B_mrr@10": 0.0178, "B_hit@1": 0.0099, "B_hit@5": 0.0308, "B_hit@10": 0.0392, "B_recall@10": 0.0135, "B_ndcg@10": 0.0122}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 32}", "build_s": 20.19, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.4314, "A_hit@1": 0.392, "A_hit@5": 0.487, "A_hit@10": 0.504, "A_recall@10": 0.4373, "A_ndcg@10": 0.4237, "B_mrr@10": 0.0183, "B_hit@1": 0.0104, "B_hit@5": 0.0313, "B_hit@10": 0.0392, "B_recall@10": 0.0137, "B_ndcg@10": 0.0125}, {"index": "hnswlib", "build_params": "{'m': 16, 'ef_construction': 200}", "search_params": "{'ef_search': 128}", "build_s": 20.19, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.5339, "A_hit@1": 0.481, "A_hit@5": 0.605, "A_hit@10": 0.642, "A_recall@10": 0.5627, "A_ndcg@10": 0.5288, "B_mrr@10": 0.0182, "B_hit@1": 0.0104, "B_hit@5": 0.0313, "B_hit@10": 0.0392, "B_recall@10": 0.0137, "B_ndcg@10": 0.0124}, {"index": "qdrant", "build_params": "{'m': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'quality_quality_E2_20261122_153118'}", "search_params": "{'hnsw_ef': 16}", "build_s": 46.72, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.4358, "A_hit@1": 0.39, "A_hit@5": 0.499, "A_hit@10": 0.524, "A_recall@10": 0.4404, "A_ndcg@10": 0.4235, "B_mrr@10": 0.018, "B_hit@1": 0.0104, "B_hit@5": 0.0308, "B_hit@10": 0.0383, "B_recall@10": 0.0132, "B_ndcg@10": 0.0121}, {"index": "qdrant", "build_params": "{'m': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'quality_quality_E2_20261122_153118'}", "search_params": "{'hnsw_ef': 32}", "build_s": 46.72, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.487, "A_hit@1": 0.438, "A_hit@5": 0.556, "A_hit@10": 0.584, "A_recall@10": 0.5009, "A_ndcg@10": 0.4764, "B_mrr@10": 0.018, "B_hit@1": 0.0104, "B_hit@5": 0.0308, "B_hit@10": 0.0387, "B_recall@10": 0.0134, "B_ndcg@10": 0.0121}, {"index": "qdrant", "build_params": "{'m': 16, 'ef_construct': 200, 'recreate': False, 'on_disk_payload': True, 'collection': 'quality_quality_E2_20261122_153118'}", "search_params": "{'hnsw_ef': 128}", "build_s": 46.72, "task_a_queries": 1000.0, "task_b_queries": 2013.0, "A_mrr@10": 0.5644, "A_hit@1": 0.504, "A_hit@5": 0.649, "A_hit@10": 0.688, "A_recall@10": 0.6003, "A_ndcg@10": 0.559, "B_mrr@10": 0.0182, "B_hit@1": 0.0104, "B_hit@5": 0.0313, "B_hit@10": 0.0392, "B_recall@10": 0.0136, "B_ndcg@10": 0.0123}], "env": {"python": "3.13.18", "platform": "Linux-6.18.55+-x86_64-with-glibc2.39", "processor": "x86_64", "cpu_count": 4, "ram_gb": 31.3, "libraries": {"numpy": "2.1.3", "faiss-cpu": "1.16.0", "hnswlib": "0.8.0", "qdrant-client": "1.13.3"}}, "tour": [{"title": "server is up: {'status': 'ok', 'model': 'intfloat/multilingual-e5-small', 'dim': 384, 'catalog_size': 2000, 'index': 'qdrant', 'extra': {}}", "body": ""}, {"title": "OpenAI-compatible /v1/embeddings", "body": "dim=384 usage={'prompt_tokens': 31, 'total_tokens': 31}\ncosine(yogurt, yoghurt)=0.926  cosine(yogurt, chocolate)=0.793"}, {"title": "dynamic batching, 48 concurrent single-text requests", "body": "{\"items\": 51, \"batches\": 4, \"max_batch\": 32, \"mean_batch\": 12.75, \"mean_queue_wait_ms\": 4090.589}"}, {"title": "filtered semantic search, vegan and without milk allergen", "body": "  0.847  Pirkka peach soy yogurts\n  0.847  Pirkka peach soy yogurts\n  0.846  Pirkka peach soy yogurts\n  0.844  Knorr peach soy yogurts\n  0.844  Alnatura peach soy yogurts"}, {"title": "substitution recommendation with hard constraints", "body": "source: Fazer peach fruit yogurts (sugars 14.55 g/100g)\n  0.942  Fazer natural soy yogurts  sugars=5.95  ['Very similar to the product you chose']\n  0.936  Fazer natural soy yogurts  sugars=8.25  ['Very similar to the product you chose']\n  0.917  Kellogg's peach soy yogurts  sugars=4.45  ['Very similar to the product you chose']\n  0.913  Fazer vanilla soy drinks  sugars=1.9  ['Very similar to the product you chose']\n  0.912  Alnatura peach soy yogurts  sugars=5.45  ['Very similar to the product you chose']\nstats: {'index': 'qdrant', 'retrieved': 25, 'after_verification': 25, 'returned': 5, 'latency_ms': 263.879}"}]};
+const NAMES = {numpy_exact:"NumPy exact",faiss_flat:"FAISS Flat",faiss_hnsw:"FAISS HNSW",faiss_ivf:"FAISS IVF",hnswlib:"hnswlib",qdrant:"Qdrant (HTTP)"};
+const ORDER = Object.keys(NAMES);
+const $ = (s) => document.querySelector(s);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmt = (x, d=3) => (typeof x === "number" ? (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(d)) : x);
+
+/* ---------- tabs ---------- */
+const TABS = [["overview","Overview"],["tour","Live tour"],["bench","Benchmarks"],["quality","Search quality"],["conclusions","Conclusions"]];
+const tabsEl = $("#tabs");
+function show(id){
+  TABS.forEach(([k]) => {$("#"+k).classList.toggle("on", k===id);});
+  [...tabsEl.children].forEach(b => b.setAttribute("aria-selected", b.dataset.id===id));
+  if(id==="bench") drawBench();
+  try{history.replaceState(null,"","#"+id)}catch(e){}
+}
+TABS.forEach(([k,label]) => {const b=document.createElement("button");b.textContent=label;b.dataset.id=k;
+  b.setAttribute("role","tab");b.onclick=()=>show(k);tabsEl.appendChild(b);});
+
+/* ---------- overview stats ---------- */
+(function(){
+  const n99 = D.f1.filter(r=>r.filter==="none");
+  const best = (idx, key, cmp) => D.f1.filter(r=>r.index===idx&&r.filter==="none").sort(cmp)[0];
+  const exact = D.f1.find(r=>r.index==="faiss_flat"&&r.filter==="none");
+  const hnsw = D.f1.filter(r=>r.index==="faiss_hnsw"&&r.filter==="none"&&r.recall_at_k>=0.95).sort((a,b)=>a.p50_ms-b.p50_ms)[0];
+  const stats = [
+    [D.f1[0].n.toLocaleString("en-US"), "products indexed in the benchmark"],
+    [exact? exact.p50_ms.toFixed(1)+" ms":"", "exact search, p50 per query"],
+    [hnsw? hnsw.p50_ms.toFixed(2)+" ms":"", "HNSW at recall "+(hnsw?hnsw.recall_at_k.toFixed(2):"")+" (about "+(hnsw?Math.round(exact.p50_ms/hnsw.p50_ms):"")+" times faster)"],
+    [D.env.cpu_count+" CPU, "+D.env.ram_gb+" GB", "Kaggle machine used for the benchmark"],
+  ];
+  $("#stats").innerHTML = stats.map(([b,s])=>`<div class="card stat"><b>${b}</b><span>${s}</span></div>`).join("");
+})();
+
+/* ---------- tour ---------- */
+(function(){
+  const steps = D.tour; let cur = 0;
+  const btns = $("#tourbtns"), body = $("#tourbody");
+  steps.forEach((s,i)=>{const b=document.createElement("button");b.className="pill";
+    b.textContent=(i+1)+". "+s.title.replace(/^server is up.*/,"Server is up");
+    b.onclick=()=>go(i);btns.appendChild(b);});
+  function go(i){
+    cur=i;[...btns.children].forEach((b,j)=>b.setAttribute("aria-pressed",j===i));
+    const s=steps[i];
+    body.innerHTML=`<h3>${i+1}. ${esc(s.title)}</h3><pre>${esc(s.body)}</pre>`;
+  }
+  function esc(t){return t.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+  if(steps.length) go(0);
+})();
+
+/* ---------- benchmark chart ---------- */
+const canvas = $("#chart"), ctx = canvas.getContext("2d");
+let hits = [], hidden = new Set(), logx = false;
+function series(stage){
+  const eff = +$("#effort").value;
+  if(stage==="f1"){
+    const rows = D.f1.filter(r=>r.filter==="none");
+    return ORDER.map(k=>({k,pts:rows.filter(r=>r.index===k&&r["build_params"]===firstBuild(rows,k)).map(r=>({x:r.p50_ms,y:r.recall_at_k,r}))})).filter(s=>s.pts.length);
+  }
+  if(stage==="f2"){
+    return ORDER.map(k=>{
+      const rows=D.f2.filter(r=>r.index===k&&r.filter==="none");
+      const params=[...new Set(rows.map(r=>r.search_params))];
+      const pick=params[Math.min(params.length-1, Math.round(eff/2*(params.length-1)))];
+      return {k,pts:rows.filter(r=>r.search_params===pick).sort((a,b)=>a.n-b.n).map(r=>({x:r.n,y:r[$("#metric").value],r}))};
+    }).filter(s=>s.pts.length);
+  }
+  return ORDER.map(k=>{
+    const fam=$("#family").value;
+    const rows=D.f3.filter(r=>r.index===k&&(r.filter==="none"||String(r.filter).startsWith(fam)));
+    const params=[...new Set(rows.map(r=>r.search_params))];
+    const pick=params[Math.min(params.length-1, Math.round(eff/2*(params.length-1)))];
+    return {k,pts:rows.filter(r=>r.search_params===pick).sort((a,b)=>a.selectivity-b.selectivity).map(r=>({x:r.selectivity*100,y:r[$("#metric").value],r}))};
+  }).filter(s=>s.pts.length);
+}
+function firstBuild(rows,k){return rows.find(r=>r.index===k)["build_params"];}
+function xLabel(stage){return stage==="f1"?"p50 latency per query (ms, log scale)":stage==="f2"?"collection size (vectors)":"share of products that pass the filter (%, log scale)";}
+function drawBench(){
+  const stage=$("#stage").value;
+  $("#effortWrap").style.display = stage==="f1"?"none":"";
+  $("#metricWrap").style.display = stage==="f1"?"none":"";
+  $("#familyWrap").style.display = stage==="f3"?"":"none";
+  const all=series(stage);
+  const dpr=window.devicePixelRatio||1, W=canvas.clientWidth, H=canvas.clientHeight;
+  canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  const m={l:56,r:14,t:12,b:44}, pw=W-m.l-m.r, ph=H-m.t-m.b;
+  const vis=all.filter(s=>!hidden.has(s.k));
+  const xs=vis.flatMap(s=>s.pts.map(p=>p.x)), ys=vis.flatMap(s=>s.pts.map(p=>p.y));
+  const metric = stage==="f1"?"recall_at_k":$("#metric").value;
+  const xlog = stage!=="f2", ylog = metric==="p50_ms";
+  const tr=(v,l)=>l?Math.log10(Math.max(v,1e-4)):v;
+  let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  if(!isFinite(x0)){ctx.fillStyle=css("--muted");ctx.fillText("Select at least one index",m.l,40);return;}
+  if(metric==="recall_at_k"){y0=Math.max(0,Math.floor(y0*10)/10-0.02);y1=1.02;}
+  else if(!ylog){y0=0;}
+  const X=v=>m.l+(tr(v,xlog)-tr(x0,xlog))/((tr(x1,xlog)-tr(x0,xlog))||1)*pw;
+  const Y=v=>m.t+ph-(tr(v,ylog)-tr(y0,ylog))/((tr(y1,ylog)-tr(y0,ylog))||1)*ph;
+  ctx.strokeStyle=css("--line");ctx.fillStyle=css("--muted");ctx.font="12px system-ui";ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){
+    const yv=ylog?Math.pow(10,tr(y0,true)+(tr(y1,true)-tr(y0,true))*i/4):y0+(y1-y0)*i/4;
+    const yy=Y(yv);ctx.beginPath();ctx.moveTo(m.l,yy);ctx.lineTo(W-m.r,yy);ctx.stroke();
+    ctx.textAlign="right";ctx.fillText(metric==="recall_at_k"?yv.toFixed(2):fmt(yv,2),m.l-6,yy+4);
+  }
+  for(let i=0;i<=4;i++){
+    const xv=xlog?Math.pow(10,tr(x0,true)+(tr(x1,true)-tr(x0,true))*i/4):x0+(x1-x0)*i/4;
+    const xx=X(xv);ctx.textAlign="center";ctx.fillText(stage==="f2"?Math.round(xv).toLocaleString("en-US"):fmt(xv,2),xx,H-m.b+16);
+  }
+  ctx.textAlign="center";ctx.fillText(xLabel(stage),m.l+pw/2,H-6);
+  ctx.save();ctx.translate(14,m.t+ph/2);ctx.rotate(-Math.PI/2);
+  ctx.fillText(metric==="recall_at_k"?"recall@10":"p50 latency (ms)",0,0);ctx.restore();
+  hits=[];
+  vis.forEach(s=>{
+    const col=css("--c-"+s.k);ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=2;
+    if(s.pts.length>1){ctx.beginPath();s.pts.forEach((p,i)=>{const px=X(p.x),py=Y(p.y);i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.stroke();}
+    s.pts.forEach(p=>{const px=X(p.x),py=Y(p.y);ctx.beginPath();ctx.arc(px,py,4,0,7);ctx.fill();hits.push({px,py,s,p});});
+  });
+  $("#legend").innerHTML="";
+  all.forEach(s=>{const b=document.createElement("button");b.setAttribute("aria-pressed",!hidden.has(s.k));
+    b.innerHTML=`<i style="background:${css("--c-"+s.k)}"></i>${NAMES[s.k]}`;
+    b.onclick=()=>{hidden.has(s.k)?hidden.delete(s.k):hidden.add(s.k);drawBench();};$("#legend").appendChild(b);});
+  $("#chartnote").textContent = {
+    f1:"Each dot is one search setting. Up and to the left is better. Qdrant is measured over HTTP, so it sits further right.",
+    f2:"Latency grows with collection size for exact search, and stays almost flat for graph indexes.",
+    f3:"Strict filters hurt FAISS HNSW most. hnswlib keeps recall but slows down, exact search with a filter mask gets faster, and Qdrant stays close to 1."}[stage];
+  table(all,stage);
+}
+function table(all,stage){
+  const rows=all.flatMap(s=>s.pts.map(p=>p.r));
+  const cols=stage==="f3"?["index","search_params","filter","selectivity","recall_at_k","p50_ms","p95_ms"]:
+    stage==="f2"?["index","search_params","n","recall_at_k","p50_ms","p95_ms","index_mb"]:
+    ["index","search_params","recall_at_k","p50_ms","p95_ms","qps","index_mb"];
+  $("#benchtable").innerHTML="<tr>"+cols.map(c=>`<th>${c}</th>`).join("")+"</tr>"+
+    rows.slice(0,120).map(r=>"<tr>"+cols.map(c=>`<td>${c==="index"?NAMES[r[c]]:fmt(r[c])}</td>`).join("")+"</tr>").join("");
+}
+canvas.addEventListener("mousemove",e=>{
+  const rect=canvas.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
+  let best=null,bd=14*14;hits.forEach(h=>{const d=(h.px-mx)**2+(h.py-my)**2;if(d<bd){bd=d;best=h;}});
+  const tip=$("#tip");
+  if(!best){tip.style.display="none";return;}
+  const r=best.p.r;tip.style.display="block";tip.style.left=Math.min(e.clientX+12,innerWidth-230)+"px";tip.style.top=(e.clientY+12)+"px";
+  tip.innerHTML=`<b>${NAMES[best.s.k]}</b><br>${r.search_params}<br>recall@10 ${fmt(r.recall_at_k)}<br>p50 ${fmt(r.p50_ms)} ms`+(r.filter&&r.filter!=="none"?`<br>filter ${r.filter}`:"");
+});
+canvas.addEventListener("mouseleave",()=>$("#tip").style.display="none");
+["stage","effort","metric","family"].forEach(id=>$("#"+id).addEventListener("change",drawBench));
+addEventListener("resize",()=>$("#bench").classList.contains("on")&&drawBench());
+
+/* ---------- quality ---------- */
+function drawQuality(){
+  const key=$("#qmetric").value, rows=D.f5;
+  const max=Math.max(...rows.map(r=>r[key]));
+  $("#qtable").innerHTML="<tr><th>index</th><th>search params</th><th>"+key+"</th><th style='width:30%'></th></tr>"+
+    rows.map(r=>`<tr><td>${NAMES[r.index]||r.index}</td><td>${r.search_params}</td><td>${fmt(r[key])}</td>
+    <td><div class="bar" style="width:${max?100*r[key]/max:0}%;background:var(--c-${r.index})"></div></td></tr>`).join("");
+}
+$("#qmetric").addEventListener("change",drawQuality);drawQuality();
+
+/* ---------- conclusions ---------- */
+(function(){
+  const f1=D.f1.filter(r=>r.filter==="none");
+  const ex=f1.find(r=>r.index==="faiss_flat");
+  const h=f1.filter(r=>r.index==="faiss_hnsw"&&r.recall_at_k>=0.95).sort((a,b)=>a.p50_ms-b.p50_ms)[0];
+  const f3=D.f3;
+  const lowest=(idx)=>Math.min(...f3.filter(r=>r.index===idx).map(r=>r.recall_at_k));
+  const items=[
+   `Graph and clustered indexes reach recall above 0.95 about ${h?Math.round(ex.p50_ms/h.p50_ms):""} times faster than exact search on 99,000 vectors (${h?h.p50_ms.toFixed(2):""} ms against ${ex.p50_ms.toFixed(1)} ms).`,
+   `Under strict metadata filters plain FAISS HNSW loses recall (its lowest measured recall is ${lowest("faiss_hnsw").toFixed(2)}), because the filter is applied after the graph walk.`,
+   `Exact search with a filter mask becomes faster as the filter gets stricter, so it is the right choice for very selective filters.`,
+   `Qdrant keeps recall close to 1 under filters because it filters during the search, at the price of HTTP latency.`,
+   `Names alone are a weak signal for finding the thesis substitutes (Task B), for every index and every text variant.`
+  ];
+  $("#concl").innerHTML=items.map(t=>`<li>${t}</li>`).join("");
+})();
+
+show((location.hash||"#overview").slice(1).replace(/[^a-z]/g,"")||"overview");
+if(!TABS.some(([k])=>k===(location.hash||"").slice(1)))show("overview");
+</script>
+</body>
+</html>

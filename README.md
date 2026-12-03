@@ -57,6 +57,38 @@ result = client.embeddings.create(model="intfloat/multilingual-e5-small", input=
 print(len(result.data[0].embedding))  # 384
 ```
 
+## Web app for trying the service (no Docker)
+
+The API serves a small web app at `/` (also `/ui`). It works like a real food shop helper.
+
+- Search by name or describe a product in any language. The header search suggests products as you type.
+- Every result opens a product page with Nutri-Score, NOVA group, allergens, labels, a nutrition table with
+  traffic lights, ingredients and categories.
+- Each product page lists better swaps, checked against "My rules" (vegan, lactose free, never contains
+  chosen allergens, same category, not worse in sugar, salt, fat and energy). Swaps show the match percentage
+  and what changes, for example "sugars -8 g". Click any swap to open it and walk on.
+- "Compare" puts a product and a swap side by side with a plain summary, and warns when the swap adds an allergen.
+- Save products with the heart, copy the saved list, switch light and dark theme. Rules, saved items and
+  recently viewed items are kept in the browser.
+
+```bash
+powershell -File .un_local.ps1
+```
+
+By default the script serves the real 100,000 product Open Food Facts subset. The vectors made earlier
+by `embed-subset` are loaded from `data/real/emb_E2/vectors.npy`, so nothing is embedded at start,
+and the HNSW index is built in about a minute. The page opens by itself when the server is ready.
+`-Small` uses the 2,000 product synthetic catalog instead. The same page is available from the Docker
+image at `http://localhost:8000/ui`.
+
+The server options behind it are `--catalog`, `--vectors` (saved vectors, checked against `ids.json`) and
+`--index`. The app uses `GET /products?q=`, `GET /products/{id}` and `POST /products/lookup` for product data, and the
+existing `/v1/search` and `/v1/recommend` for the swaps. The files are in `src/bitesmart_recsys/api/static`.
+
+Data limits. The subset has no brands and little ingredient text, and 79% of it is US products.
+Many products have no allergen or label data, so a product without data cannot be excluded by a rule.
+Adding a product through the page rebuilds the whole index, which takes about a minute at this size.
+
 ## More API routes and the Streamlit page
 
 | Route | What it does |

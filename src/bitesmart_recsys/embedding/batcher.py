@@ -83,14 +83,19 @@ class DynamicBatcher:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._worker
             self._worker = None
+        # fail whatever is still waiting, so no request hangs after shutdown
+        while not self._queue.empty():
+            item = self._queue.get_nowait()
+            if not item.future.done():
+                item.future.set_exception(RuntimeError("batcher is shutting down"))
         self._executor.shutdown(wait=False)
 
     async def submit(self, texts: list[str]) -> Matrix:
         """Embed `texts`, returning rows in input order."""
         if not texts:
             return np.zeros((0, self.embedder.dim), dtype=np.float32)
-        if self._worker is None:
-            raise RuntimeError("batcher is not started")
+        if self._worker is None or self._worker.done():
+            raise RuntimeError("batcher is not running")
         if self._queue.qsize() + len(texts) > self.max_queue_size:
             raise QueueFullError("embedding queue is full")
         loop = asyncio.get_running_loop()
@@ -126,7 +131,12 @@ class DynamicBatcher:
                 vectors = await loop.run_in_executor(
                     self._executor, self.embedder.embed, [p.text for p in live]
                 )
+                if len(vectors) != len(live):
+                    raise RuntimeError(
+                        f"embedder returned {len(vectors)} rows for {len(live)} texts"
+                    )
             except Exception as exc:
+                # one bad batch must not kill the worker, every waiting request gets the error
                 logger.exception("embedding batch failed", extra={"batch_size": len(live)})
                 for p in live:
                     if not p.future.done():

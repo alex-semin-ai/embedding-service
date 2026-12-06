@@ -24,7 +24,7 @@ serve:
 	uv run bitesmart serve --catalog data/catalog.jsonl --index faiss_hnsw
 
 bench:
-	uv run bitesmart bench --n 20000 --plots --out bench_out
+	uv run bitesmart bench --n 20000 --plots
 
 bench-embed:
 	uv run bitesmart bench-embed

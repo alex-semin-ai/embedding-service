@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class SimilarityConfig(BaseModel):
@@ -66,6 +66,17 @@ class HardConstraints(BaseModel):
     nutrient_caps: dict[str, float] = Field(
         default_factory=dict, description="Absolute caps per 100g, e.g. {'sugars_100g': 5}"
     )
+
+    @field_validator("forbidden_allergens", "forbidden_traces")
+    @classmethod
+    def _as_tags(cls, values: list[str]) -> list[str]:
+        """Accept 'Milk' or 'en:milk'. Open Food Facts tags are lowercase with a language prefix."""
+        tags = []
+        for value in values:
+            tag = value.strip().lower().replace(" ", "-")
+            if tag:
+                tags.append(tag if ":" in tag else f"en:{tag}")
+        return tags
 
 
 class CandidateSearchConfig(BaseModel):

@@ -11,3 +11,12 @@ bench_out
 models
 tests
 docs
+.env
+.env.*
+data/real
+kaggle
+mlruns
+mlartifacts
+mlflow.db
+*.parquet
+src;C

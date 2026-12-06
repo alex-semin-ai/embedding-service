@@ -105,7 +105,7 @@ async def test_model_error_reaches_all_waiters() -> None:
 async def test_queue_full_and_not_started() -> None:
     model = RecordingEmbedder()
     batcher = DynamicBatcher(model, max_queue_size=2)
-    with pytest.raises(RuntimeError, match="not started"):
+    with pytest.raises(RuntimeError, match="not running"):
         await batcher.submit(["x"])
     await batcher.start()
     with pytest.raises(QueueFullError):
@@ -160,3 +160,32 @@ def test_onnx_embedder_pools_and_normalises(tmp_path: Path) -> None:
     feeds = session.run.call_args.args[1]
     assert set(feeds) == {"input_ids", "attention_mask"}
     tok.enable_truncation.assert_called_once_with(max_length=8)
+
+
+async def test_wrong_row_count_fails_the_batch_but_keeps_the_worker() -> None:
+    model = RecordingEmbedder()
+    batcher = DynamicBatcher(model, max_batch_size=4, max_wait_ms=5)
+    await batcher.start()
+    with (
+        patch.object(model, "embed", return_value=np.zeros((0, 16), np.float32)),
+        pytest.raises(RuntimeError, match="returned 0 rows"),
+    ):
+        await asyncio.wait_for(batcher.submit(["a"]), timeout=5)
+    # the worker survived, so the next request still works
+    vectors = await asyncio.wait_for(batcher.submit(["b"]), timeout=5)
+    assert vectors.shape == (1, 16)
+    await batcher.stop()
+
+
+async def test_stop_fails_requests_still_in_the_queue() -> None:
+    model = RecordingEmbedder(delay=0.3)
+    batcher = DynamicBatcher(model, max_batch_size=1, max_wait_ms=1)
+    await batcher.start()
+    first = asyncio.create_task(batcher.submit(["busy"]))
+    await asyncio.sleep(0.05)  # the worker is now inside the slow model call
+    waiting = asyncio.create_task(batcher.submit(["queued"]))
+    await asyncio.sleep(0.01)
+    await batcher.stop()
+    with pytest.raises(RuntimeError, match="shutting down"):
+        await asyncio.wait_for(waiting, timeout=5)
+    first.cancel()

@@ -13,7 +13,7 @@ services:
 
   api:
     build: .
-    image: ${DOCKERHUB_USERNAME:-bitesmart}/bitesmart-recsys:latest
+    image: ${DOCKERHUB_USERNAME:-seminaleksandr}/bitesmart-recsys:latest
     ports:
       - "8000:8000"
     environment:
@@ -34,8 +34,10 @@ services:
   demo:
     build: .
     profiles: ["demo"]
-    command: ["bitesmart", "demo", "--api-url", "http://api:8000"]
+    command: ["bitesmart", "demo"]
     environment:
+      BITESMART_API_URL: http://api:8000  # the server address comes from the environment
+      BITESMART_DEMO_MODEL: intfloat/multilingual-e5-small  # and so does the model id
       BITESMART_QDRANT_URL: http://qdrant:6333
     depends_on:
       api:

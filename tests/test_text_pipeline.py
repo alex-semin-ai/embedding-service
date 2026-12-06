@@ -338,6 +338,27 @@ def test_cli_pipeline_end_to_end(tmp_path: Path) -> None:
     assert np.load(shards / "vectors.npy").shape == (60, 384)
     assert len(json.loads((shards / "ids.json").read_text(encoding="utf-8"))) == 60
 
+    # resuming the same folder with the same subset is fine
+    embed_args = [
+        "embed-subset",
+        "--subset",
+        str(subset),
+        "--variant",
+        "E2",
+        "--out-dir",
+        str(shards),
+        "--shard-size",
+        "25",
+        "--embedder",
+        "hash",
+    ]
+    assert runner.invoke(app, embed_args).exit_code == 0
+    # ids from another subset stop the command before any embedding
+    (shards / "ids.json").write_text(json.dumps(["other"]), encoding="utf-8")
+    other = runner.invoke(app, embed_args)
+    assert other.exit_code == 1
+    assert "belongs to another subset" in other.output
+
 
 # ---- regression tests for the code review fixes
 def test_noisy_name_is_never_the_original() -> None:

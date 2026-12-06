@@ -21,6 +21,7 @@ app = typer.Typer(help="BiteSmart RecSys, embeddings server, index benchmark and
 logger = logging.getLogger(__name__)
 
 CatalogOpt = Annotated[Path, typer.Option(help="Catalog JSONL file")]
+ForceOpt = Annotated[bool, typer.Option("--force", help="Replace existing output files")]
 
 
 def _settings(**overrides: object) -> Settings:
@@ -57,10 +58,16 @@ def serve(
 
 
 @app.command("generate-catalog")
-def generate_catalog(n: int = 2000, seed: int = 42, out: Path = Path("data/catalog.jsonl")) -> None:
+def generate_catalog(
+    n: int = 2000,
+    seed: int = 42,
+    out: Path = Path("data/catalog.jsonl"),
+    force: ForceOpt = False,
+) -> None:
     """Write a seeded synthetic Open Food Facts style catalog."""
     from bitesmart_recsys.recsys import generate_products, write_products
 
+    _free_paths([out], force)
     _settings()
     out.parent.mkdir(parents=True, exist_ok=True)
     count = write_products(generate_products(n, seed), out)
@@ -92,14 +99,25 @@ def bench(
     queries: int = 200,
     dim: int = 384,
     k: int = 10,
-    out: Path = Path("bench_out"),
+    out: Annotated[
+        Path | None, typer.Option(help="Output folder, default is a new timestamped one")
+    ] = None,
     qdrant_url: Annotated[str | None, typer.Option(envvar="BITESMART_QDRANT_URL")] = None,
     qdrant_local: Annotated[bool, typer.Option(help="Add embedded (exact) Qdrant")] = False,
     plots: bool = False,
+    mlflow: Annotated[bool, typer.Option(help="Also log the run to MLflow")] = False,
+    force: ForceOpt = False,
 ) -> None:
     """Compare indexes, recall@k vs latency and memory, with and without metadata filters."""
-    from bitesmart_recsys.bench import default_specs, make_clustered, run_benchmark, write_report
+    from datetime import datetime
 
+    from bitesmart_recsys.bench import default_specs, make_clustered, run_benchmark, write_report
+    from bitesmart_recsys.bench.tracking import log_to_mlflow
+
+    out = out or Path("bench_out") / f"bench_{datetime.now():%Y%m%d_%H%M%S}"
+    names = ["results.csv", "results.json", "results.parquet", "report.md"]
+    existing_plots = sorted(out.glob("recall_latency_*.png")) if plots else []
+    _free_paths([out / name for name in names] + existing_plots, force)
     _settings()
     typer.echo(f"generating {n} vectors, dim {dim}")
     data = make_clustered(n, dim, queries)
@@ -107,6 +125,13 @@ def bench(
         data, default_specs(qdrant_url, qdrant_local), k=k, progress=lambda m: logger.info(m)
     )
     paths = write_report(results, out, k)
+    if mlflow:
+        log_to_mlflow(
+            results,
+            run_name=f"bench_n{n}",
+            params={"n": n, "queries": queries, "dim": dim, "k": k},
+            artifacts=paths.values(),
+        )
     if plots:
         from bitesmart_recsys.bench.plots import plot_recall_latency
 
@@ -181,11 +206,15 @@ def build_subset_cmd(
     pairs_csv: Annotated[
         Path | None, typer.Option(help="Pair CSV whose src_id and alt_id are always kept")
     ] = None,
+    force: ForceOpt = False,
 ) -> None:
     """Build a reproducible Open Food Facts subset. Source files are only read, never copied."""
     from bitesmart_recsys.data import build_subset, read_labelled_ids
     from bitesmart_recsys.recsys import write_products
 
+    # checked before the long streaming pass, saved vectors depend on this exact file
+    manifest = out.with_suffix(".manifest.json")
+    _free_paths([out, manifest], force)
     _settings()
     labelled = read_labelled_ids(pairs_csv) if pairs_csv else set()
     result = build_subset(
@@ -193,7 +222,6 @@ def build_subset_cmd(
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     count = write_products(result.products, out)
-    manifest = out.with_suffix(".manifest.json")
     manifest.write_text(json.dumps(result.stats, indent=2, ensure_ascii=False), encoding="utf-8")
     typer.echo(f"wrote {count} products to {out} and the manifest to {manifest}")
 
@@ -203,6 +231,15 @@ def _new_path(path: Path) -> Path:
         typer.echo(f"{path} already exists, refusing to overwrite it", err=True)
         raise typer.Exit(code=1)
     return path
+
+
+def _free_paths(paths: list[Path], force: bool) -> None:
+    """Stop before any work if an output file exists, unless --force was given."""
+    taken = [p for p in paths if p.exists()]
+    if taken and not force:
+        names = ", ".join(str(p) for p in taken)
+        typer.echo(f"{names} already exists, refusing to overwrite (use --force)", err=True)
+        raise typer.Exit(code=1)
 
 
 def _embedder_for(onnx_file: str | None, max_tokens: int, backend: str | None = None):  # type: ignore[no-untyped-def]
@@ -327,6 +364,11 @@ def embed_subset_cmd(
     del products
     model = _embedder_for(onnx_file, max_tokens, embedder)
     target = out_dir or Path("data/real") / f"emb_{variant}"
+    ids_path = target / "ids.json"
+    # the folder may be resumed, but only for the same products in the same order
+    if ids_path.exists() and json.loads(ids_path.read_text(encoding="utf-8")) != ids:
+        typer.echo(f"{ids_path} belongs to another subset, use a new --out-dir", err=True)
+        raise typer.Exit(code=1)
     meta = {
         "variant": variant,
         "subset": subset.name,
@@ -341,7 +383,6 @@ def embed_subset_cmd(
         progress=lambda m: typer.echo(f"  {m}", err=True),
     )
     merged = merge_shards(target)
-    ids_path = target / "ids.json"
     if not ids_path.exists():
         ids_path.write_text(json.dumps(ids), encoding="utf-8")
     typer.echo(f"{computed} shards computed now, merged file {merged}")
@@ -358,6 +399,7 @@ def real_bench_cmd(
         "10000,50000"
     ),
     qdrant_url: Annotated[str | None, typer.Option(envvar="BITESMART_QDRANT_URL")] = None,
+    mlflow: Annotated[bool, typer.Option(help="Also log every stage to MLflow")] = False,
 ) -> None:
     """Run figures F1 to F3 on real embeddings. Writes into a new folder, deletes nothing."""
     from datetime import datetime
@@ -379,6 +421,15 @@ def real_bench_cmd(
     )
     for name, rows in stages.items():
         typer.echo(f"{name} {len(rows)} rows")
+        if mlflow:
+            from bitesmart_recsys.bench.tracking import log_to_mlflow
+
+            log_to_mlflow(
+                rows,
+                run_name=f"{target.name}/{name}",
+                params={"queries": queries, "stage": name, "folder": str(target)},
+                artifacts=sorted((target / name).glob("*")) if (target / name).is_dir() else (),
+            )
     typer.echo(f"results in {target}")
 
 
@@ -482,7 +533,16 @@ def _wait_for(client: httpx.Client, attempts: int = 90) -> dict[str, object]:
 
 @app.command()
 def demo(
-    api_url: str = "http://localhost:8000",
+    api_url: Annotated[
+        str, typer.Option(envvar="BITESMART_API_URL", help="Address of the running server")
+    ] = "http://localhost:8000",
+    model: Annotated[
+        str | None,
+        typer.Option(
+            envvar="BITESMART_DEMO_MODEL",
+            help="Model id to request, default is what the server serves",
+        ),
+    ] = None,
     catalog: CatalogOpt = Path("data/catalog.jsonl"),
     bench_n: int = 5000,
 ) -> None:
@@ -495,7 +555,7 @@ def demo(
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     with httpx.Client(base_url=api_url, headers=headers, timeout=120) as client:
         health = _wait_for(client)
-        model = str(health["model"])
+        model = model or str(health["model"])
         typer.echo(f"\n== 1. server is up: {health}")
 
         typer.echo("\n== 2. OpenAI-compatible /v1/embeddings")

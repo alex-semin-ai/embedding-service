@@ -7,10 +7,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from bitesmart_recsys.embedding import HashEmbedder
 from bitesmart_recsys.indexes import Filter, create_index
 from bitesmart_recsys.indexes.base import IdMatrix, Matrix, VectorIndex
 from bitesmart_recsys.recsys import (
     Catalog,
+    Product,
     RecommendationConfig,
     Recommender,
     load_recommendation_config,
@@ -274,3 +276,43 @@ def test_catalog_validates_and_roundtrips(
     assert write_products(products[:5], path) == 5
     assert [p.id for p in read_products(path)] == [p.id for p in products[:5]]
     assert "passage: " in products[0].to_passage_text()
+
+
+def test_allergen_names_are_normalised_to_tags() -> None:
+    from bitesmart_recsys.recsys.config import HardConstraints
+
+    hard = HardConstraints(forbidden_allergens=["Milk", " en:Gluten ", "fr:lait", ""])
+    assert hard.forbidden_allergens == ["en:milk", "en:gluten", "fr:lait"]
+
+
+def test_search_vector_rechecks_constraints_when_the_index_ignores_filters(
+    catalog: Catalog,
+) -> None:
+    from bitesmart_recsys.indexes import create_index
+    from bitesmart_recsys.recsys import RecommendationConfig, Recommender
+
+    rec = Recommender.build(catalog, create_index("faiss_flat"))
+    real_search = rec.index.search
+    rec.index.search = lambda q, k, flt=None: real_search(q, k, None)  # type: ignore[method-assign]
+    config = RecommendationConfig.model_validate(
+        {"candidate_search": {"hard_constraints": {"forbidden_allergens": ["milk"]}}}
+    )
+    found = rec.search_vector(catalog.vectors[0], 50, config)
+    assert found
+    assert all("en:milk" not in c.payload.get("allergens_hierarchy", []) for c in found)
+
+
+def test_add_products_swaps_in_a_new_index_and_keeps_the_old_one_intact(
+    catalog: Catalog, products: list[Product], embedder: HashEmbedder
+) -> None:
+    from bitesmart_recsys.indexes import create_index
+    from bitesmart_recsys.recsys import Recommender
+
+    small = Catalog(products[:50], catalog.vectors[:50])
+    rec = Recommender.build(small, create_index("faiss_flat"))
+    old_index = rec.index
+    extra = [p.model_copy(update={"id": f"new-{i}"}) for i, p in enumerate(products[50:60])]
+    assert rec.add_products(extra, embedder.embed([p.to_passage_text() for p in extra])) == 60
+    assert rec.index is not old_index
+    assert old_index.n == 50  # a search that started before the swap still sees a whole index
+    assert rec.index.n == len(rec.catalog) == 60

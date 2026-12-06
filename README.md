@@ -104,6 +104,11 @@ uv sync --extra ui
 uv run streamlit run src/bitesmart_recsys/ui/streamlit_app.py
 ```
 
+The Streamlit page has three tabs. Search and Substitutes call the API (address from `BITESMART_API_URL`).
+Benchmarks draws recall@10 against latency, latency against corpus size (10K, 50K and the full 99K corpus) and latency
+under metadata filters, plus the MRR table, from the CSV files in `docs/benchmarks/kaggle_20261122`.
+Set `BITESMART_BENCH_DIR` to show another run.
+
 ## Local development
 
 ```bash
@@ -113,14 +118,29 @@ make check                      # ruff, mypy strict, pytest with coverage gate 7
 uv run bitesmart --help
 ```
 
+Every `bitesmart bench` and `real-bench` run writes `results.csv`, `results.json` and
+`results.parquet` (pyarrow comes with the `report` extra). To track runs in MLflow, install
+`--extra tracking` (the light `mlflow-skinny` client) and add `--mlflow`. The server comes from
+`MLFLOW_TRACKING_URI`, and without it runs go to a local store in the project folder (ignored by git).
+The client has no web UI. To browse local runs, use `uvx mlflow ui`. Metric names look like
+`faiss_hnsw.m_16.ef_construction_200.ef_search_32.none.n_99000.recall_at_k`, one per setting, filter and size.
+
+The `demo` command reads the server address from `BITESMART_API_URL` (default `http://localhost:8000`)
+and the model id from `BITESMART_DEMO_MODEL` (default is the model the server reports).
+
 | Command | What it does |
 |---|---|
 | `bitesmart serve --catalog data/catalog.jsonl --index faiss_hnsw` | Run the API |
 | `bitesmart embed "text 1" "text 2"` | Embed locally and print the cosine matrix |
-| `bitesmart bench --n 20000 --plots` | Index benchmark, writes CSV, JSON, Markdown, PNG |
+| `bitesmart bench --n 20000 --plots` | Index benchmark, writes CSV, JSON, Parquet, Markdown, PNG into a new `bench_out/bench_<time>` folder |
 | `bitesmart bench-embed` | Throughput with and without dynamic batching |
 | `bitesmart recommend <product id> --vegan --forbid-allergen en:milk` | Substitutes in process |
 | `bitesmart generate-catalog --n 2000` | Seeded synthetic Open Food Facts style catalog |
+
+Commands never replace existing output silently. `generate-catalog`, `build-subset` and `bench` stop
+before doing any work if their output files exist, and replace them only with `--force`.
+`embed-subset` resumes its own shard folder and stops if that folder holds the ids of another subset.
+The other commands that write files always use a new path.
 
 Settings come from `BITESMART_*` environment variables, see `src/bitesmart_recsys/settings.py`.
 Use `BITESMART_EMBEDDER_BACKEND=hash` for an offline deterministic embedder (used by tests and CI).
@@ -472,20 +492,22 @@ What this shows.
 
 ## Quality, tests and CI
 
-- Over 220 tests, about 95% coverage (gate at 70%). Fixtures, parametrization over backends and filters,
-  mocks for the ONNX runtime and the Qdrant server, and a test with the official `openai` SDK.
+- About 250 tests, about 95% coverage (gate at 70%). Fixtures, parametrization over backends and filters,
+  mocks for the ONNX runtime, the Qdrant server and MLflow, and a test with the official `openai` SDK.
+- Four tests marked `@pytest.mark.slow` call the real int8 model (download of about 120 MB, skipped when
+  offline). They are skipped by default and run with `uv run pytest -m slow --no-cov`.
 - `ruff` for lint and format, `mypy --strict`, `pre-commit` with both.
 - GitHub Actions in `.github/workflows`.
   - `ci.yml` runs lint, types, tests on Python 3.11 and 3.12, builds the Docker image and smoke tests it.
-  - `docker-publish.yml` pushes the image to Docker Hub with the model baked in. It needs the
-    repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+  - `docker-publish.yml` pushes the image to Docker Hub only after CI passed on `main`, with both model
+    files (fp32 and int8) baked in. It needs the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+- `pre-commit` runs ruff and mypy from the project environment, so the versions match `uv.lock` and CI.
 
 ## Known limitations
 
 - The first start needs network access to download the model, unless the image was built with
-  `--build-arg PRELOAD_MODEL=true`. The fp32 ONNX file is 470 MB and needs about 1 GB of free RAM
-  to load. On small machines set `BITESMART_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx`
-  (120 MB, slightly lower accuracy).
+  `--build-arg PRELOAD_MODEL=true` (the published image is). The fp32 ONNX file is 470 MB and needs about
+  1 GB of free RAM to load, so compose uses the int8 file (120 MB, slightly lower accuracy) by default.
 - Embedded Qdrant (`:memory:`) is exact brute force. Only the Qdrant server is a fair HNSW comparison.
 - The demo catalog served by the API and compose is synthetic. The index benchmark and the text
   comparison use real Open Food Facts products, a 100K subset that is 79% US and has no brand or ingredients.
@@ -496,9 +518,22 @@ What this shows.
   result depends slightly on the batch padding.
 - Task B scores (finding the thesis substitutes from names and categories) are very low for every text variant.
 - `POST /index/add` rebuilds the whole index (O(n)), which is fine for a demo catalog but not for production.
-  The Streamlit page needs the `ui` extra and is not covered by tests (its HTTP client is).
+- The Streamlit page needs the `ui` extra. The page file itself is not covered by tests, its HTTP client and
+  the benchmark data preparation are.
+- The coverage number leaves out `cli.py`, `bench/plots.py` and `ui/streamlit_app.py` (thin wrappers that
+  are checked by hand and by the CLI tests).
+- The service and the demo reach the model only through the HTTP API. The offline commands that build the
+  benchmark data (`embed-subset`, `bench-embed`, `text-ablation`, `embed-trial`, `build-quality-task`,
+  `embed`, `recommend`) load the same ONNX model in process on purpose, because they embed 100K texts in
+  shards and must run on Kaggle without a server.
+- Benchmark caveats. IVF with nlist 4096 is slightly under-trained on 99K points (FAISS warns), and the F2
+  IVF point keeps nlist 1024 at 10K, so its recall there is lower. The hnswlib filtered search calls a Python
+  function for every visited node, so part of its filtered latency is Python overhead. The hnswlib memory is
+  an estimate from its formula, while FAISS memory is the serialized index size.
 - No token-id inputs, no `dimensions` other than 384, and no request authentication beyond an
-  optional static bearer key.
+  optional static bearer key. The web app does not send that key, so it works only when no key is set.
+- `POST /index/add` with the Qdrant backend recreates the collection, so searches during that rebuild can
+  fail. With the in-process indexes a new index is built beside the old one and swapped in at the end.
 - hnswlib has no wheels, so it is built from source (the Docker image does this). It is an optional extra.
 - The `/v1/recommend` quality is judged by constraint safety tests, not by relevance labels.
 
@@ -510,7 +545,9 @@ src/bitesmart_recsys/
   embedding/   ONNX embedder, hash test double, dynamic batcher
   indexes/     VectorIndex interface, neutral filters, five backends
   recsys/      constraints, scoring, rerank, explanations, synthetic catalog
-  bench/       dataset, runner, reports, plots, embedding load test
+  bench/       dataset, runner, reports, Parquet and MLflow export, plots, embedding load test
+  ui/          Streamlit page, its HTTP client and the benchmark tab data
+  api/static/  the web app served at /
   cli.py       typer CLI
 tests/         pytest suite
 docs/          architecture and benchmark results

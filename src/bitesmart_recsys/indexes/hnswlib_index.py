@@ -35,14 +35,16 @@ class HnswlibIndex(VectorIndex):
         kwargs: dict[str, Any] = {}
         if mask is not None:
             kwargs["filter"] = lambda i: bool(mask[i])
-        current = k
+        # never ask for more points than the filter allows
+        current = k if mask is None else min(k, int(mask.sum()))
         while current >= 1:
             try:
                 labels, dist = self._index.knn_query(q[None, :], k=current, **kwargs)
                 return labels[0].tolist(), (1.0 - dist[0]).tolist()
             except RuntimeError:
-                # hnswlib raises when the filtered graph walk finds fewer than k points
-                current //= 2
+                # hnswlib raises when the filtered graph walk finds fewer than k points.
+                # Step down slowly for small k, so reachable results are not thrown away.
+                current = current - 1 if current <= 16 else current * 3 // 4
         return [], []
 
     def search(self, queries: Matrix, k: int, flt: Filter | None = None) -> tuple[IdMatrix, Matrix]:

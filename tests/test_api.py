@@ -265,3 +265,59 @@ def test_product_detail_lookup_and_assets(client: TestClient) -> None:
         assert asset.status_code == 200
         assert marker in asset.text
     assert client.get("/assets/missing.js").status_code == 404
+
+
+def test_request_larger_than_the_queue_is_a_400_not_a_429(
+    settings: Settings, embedder: HashEmbedder
+) -> None:
+    small = settings.model_copy(update={"max_queue_size": 4})
+    with TestClient(create_app(small, embedder)) as c:
+        r = c.post("/v1/embeddings", json={"model": MODEL, "input": ["x"] * 5})
+    assert r.status_code == 400
+    assert "1 to 4 items" in r.json()["error"]["message"]
+
+
+def test_very_long_input_is_rejected(client: TestClient) -> None:
+    r = client.post("/v1/embeddings", json={"model": MODEL, "input": "a" * 20_001})
+    assert r.status_code == 400
+    assert r.json()["error"]["param"] == "input"
+
+
+def test_model_failure_gives_openai_style_500(
+    settings: Settings, embedder: HashEmbedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with TestClient(create_app(settings, embedder)) as c:
+        monkeypatch.setattr(embedder, "embed", lambda texts: (_ for _ in ()).throw(OSError("x")))
+        r = c.post("/v1/embeddings", json={"model": MODEL, "input": "yogurt"})
+    assert r.status_code == 500
+    body = r.json()["error"]
+    assert body["type"] == "server_error"
+    assert "OSError" not in body["message"]
+
+
+def test_unknown_route_and_wrong_method_use_the_openai_error_format(client: TestClient) -> None:
+    assert client.get("/v1/nothing").json()["error"]["type"] == "invalid_request_error"
+    r = client.get("/v1/embeddings")
+    assert r.status_code == 405
+    assert "error" in r.json()
+
+
+def test_token_id_input_names_the_input_field(client: TestClient) -> None:
+    r = client.post("/v1/embeddings", json={"model": MODEL, "input": [[1, 2, 3]]})
+    assert r.status_code == 400
+    assert r.json()["error"]["param"] == "input"
+
+
+def test_allergen_without_prefix_is_still_excluded(client: TestClient) -> None:
+    catalog = client.app.state.s.recommender.catalog  # type: ignore[attr-defined]
+
+    def has_milk(hit: dict[str, str]) -> bool:
+        payload = catalog.payloads[catalog.row_of(hit["id"])]
+        return "en:milk" in payload.get("allergens_hierarchy", [])
+
+    plain = client.get("/search", params={"q": "milk yogurt", "k": 30}).json()["hits"]
+    assert any(has_milk(h) for h in plain)  # so the check below is not empty
+    r = client.get("/search", params={"q": "milk yogurt", "k": 30, "exclude_allergen": "Milk"})
+    assert r.status_code == 200
+    assert r.json()["hits"]
+    assert not any(has_milk(h) for h in r.json()["hits"])

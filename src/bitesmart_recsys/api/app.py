@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hmac
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -13,10 +14,11 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import numpy as np
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from bitesmart_recsys.embedding import (
     DynamicBatcher,
@@ -60,6 +62,7 @@ from .schemas import (
 logger = logging.getLogger(__name__)
 
 MAX_INPUTS = 2048
+MAX_CHARS = 20_000  # far above 256 tokens, the rest would be truncated anyway
 STATIC_DIR = Path(__file__).parent / "static"
 
 
@@ -125,8 +128,9 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
         batcher = DynamicBatcher(
             model, settings.max_batch_size, settings.max_wait_ms, settings.max_queue_size
         )
-        await batcher.start()
+        # build the catalog first, so a failed start leaves no running batcher behind
         recommender = await asyncio.to_thread(_build_recommender, settings, model)
+        await batcher.start()
         app.state.s = AppState(settings, model, batcher, recommender)
         logger.info(
             "server ready",
@@ -149,7 +153,8 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
 
     async def require_key(authorization: Annotated[str | None, Header()] = None) -> None:
         key = settings.api_key
-        if key and authorization != f"Bearer {key}":
+        given = (authorization or "").encode()
+        if key and not hmac.compare_digest(given, f"Bearer {key}".encode()):
             raise ApiError(401, "Incorrect API key provided.", "authentication_error")
 
     Auth = Depends(require_key)  # noqa: N806
@@ -161,12 +166,20 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
         first = exc.errors()[0]
-        param = ".".join(str(p) for p in first["loc"] if p != "body") or None
+        # report the top-level field only ("input", not "input.str" from the union branch)
+        fields = [p for p in first["loc"] if p != "body"]
+        param = str(fields[0]) if fields and isinstance(fields[0], str) else None
         return _error(400, str(first["msg"]), "invalid_request_error", param)
 
-    @app.exception_handler(HTTPException)
-    async def _http(_: Request, exc: HTTPException) -> JSONResponse:
+    # Starlette's class also covers router 404 and 405, FastAPI's HTTPException subclasses it
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         return _error(exc.status_code, str(exc.detail), "invalid_request_error")
+
+    @app.exception_handler(Exception)
+    async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("unhandled error", extra={"path": request.url.path})
+        return _error(500, "The server had an error while processing your request.", "server_error")
 
     @app.middleware("http")
     async def _log_requests(
@@ -217,8 +230,14 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
                 404, f"The model `{req.model}` does not exist.", "invalid_request_error", "model"
             )
         texts = [req.input] if isinstance(req.input, str) else list(req.input)
-        if not texts or len(texts) > MAX_INPUTS:
-            raise ApiError(400, f"input must contain 1 to {MAX_INPUTS} items.", param="input")
+        # one request must fit into the queue, otherwise it would get 429 forever
+        limit = min(MAX_INPUTS, st.settings.max_queue_size)
+        if not texts or len(texts) > limit:
+            raise ApiError(400, f"input must contain 1 to {limit} items.", param="input")
+        if any(len(t) > MAX_CHARS for t in texts):
+            raise ApiError(
+                400, f"each input must be at most {MAX_CHARS} characters.", param="input"
+            )
         if any(not t.strip() for t in texts):
             raise ApiError(400, "input must not contain empty strings.", param="input")
         if req.dimensions is not None and req.dimensions != st.embedder.dim:
@@ -230,6 +249,9 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             vectors = await st.batcher.submit(prepared)
         except QueueFullError as exc:
             raise ApiError(429, str(exc), "rate_limit_error") from exc
+        except Exception as exc:  # the details go to the log, not to the client
+            logger.exception("embedding failed", extra={"inputs": len(texts)})
+            raise ApiError(500, "The embedding model failed.", "server_error") from exc
         tokens = await asyncio.to_thread(st.embedder.count_tokens, prepared)
         data = [
             EmbeddingData(

@@ -22,7 +22,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:3.12-slim AS runtime
 
-# Set to true to bake the e5 model into the image, so the container works offline
+# Set to true to bake the e5 model (fp32 and the int8 file compose uses) into the image,
+# so the container works offline
 ARG PRELOAD_MODEL=false
 
 RUN useradd --create-home --uid 10001 app \
@@ -39,7 +40,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     BITESMART_CATALOG_PATH=/app/data/catalog.jsonl
 
 RUN if [ "$PRELOAD_MODEL" = "true" ]; then \
-      python -c "from huggingface_hub import hf_hub_download as d; [d('intfloat/multilingual-e5-small', f) for f in ('onnx/model.onnx', 'onnx/tokenizer.json')]" \
+      python -c "from huggingface_hub import hf_hub_download as d; [d('intfloat/multilingual-e5-small', f) for f in ('onnx/model.onnx', 'onnx/model_qint8_avx512_vnni.onnx', 'onnx/tokenizer.json')]" \
       && chown -R app /models; \
     fi
 

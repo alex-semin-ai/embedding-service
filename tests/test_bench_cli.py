@@ -166,3 +166,67 @@ def test_cli_generate_embed_recommend(tmp_path: Path, monkeypatch: pytest.Monkey
     )
     assert result.exit_code == 0, result.output
     assert '"source_id"' in result.output
+
+
+def test_generate_catalog_refuses_to_overwrite_without_force(tmp_path: Path) -> None:
+    out = tmp_path / "cat.jsonl"
+    out.write_text("keep me\n", encoding="utf-8")
+    result = runner.invoke(app, ["generate-catalog", "--n", "20", "--out", str(out)])
+    assert result.exit_code == 1
+    assert "use --force" in result.output
+    assert out.read_text(encoding="utf-8") == "keep me\n"
+
+    result = runner.invoke(app, ["generate-catalog", "--n", "20", "--out", str(out), "--force"])
+    assert result.exit_code == 0, result.output
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 20
+
+
+@pytest.mark.parametrize("existing", ["data.jsonl", "data.manifest.json"])
+def test_build_subset_stops_before_reading_when_output_exists(
+    tmp_path: Path, existing: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / existing).write_text("old", encoding="utf-8")
+
+    def must_not_run(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the slow streaming pass must not start")
+
+    monkeypatch.setattr("bitesmart_recsys.data.build_subset", must_not_run)
+    missing = tmp_path / "missing.jsonl.zst"  # never opened
+    result = runner.invoke(
+        app,
+        [
+            "build-subset",
+            "--core",
+            str(missing),
+            "--index",
+            str(missing),
+            "--out",
+            str(tmp_path / "data.jsonl"),
+        ],
+    )
+    assert result.exit_code == 1
+    assert "refusing to overwrite" in result.output
+    assert (tmp_path / existing).read_text(encoding="utf-8") == "old"
+
+
+def test_bench_refuses_a_folder_with_old_results(tmp_path: Path) -> None:
+    (tmp_path / "results.csv").write_text("old", encoding="utf-8")
+    args = ["bench", "--n", "300", "--queries", "5", "--dim", "16", "--out", str(tmp_path)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1
+    assert (tmp_path / "results.csv").read_text(encoding="utf-8") == "old"
+
+    result = runner.invoke(app, [*args, "--force"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "results.csv").read_text(encoding="utf-8") != "old"
+
+
+def test_bench_default_folder_is_new_each_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["bench", "--n", "300", "--queries", "5", "--dim", "16"])
+    assert result.exit_code == 0, result.output
+    runs = list((tmp_path / "bench_out").glob("bench_*"))
+    assert len(runs) == 1
+    assert (runs[0] / "results.csv").exists()

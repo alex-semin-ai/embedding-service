@@ -30,8 +30,9 @@ jobs:
         with:
           enable-cache: true
           python-version: ${{ matrix.python-version }}
-      # the ann extra builds hnswlib, so its tests run here and are skipped on Windows
-      - run: uv sync --frozen --extra ann --extra report
+      # the ann extra builds hnswlib, so its tests run here and are skipped on Windows.
+      # tracking adds the MLflow client, so metric names are checked by its real validator.
+      - run: uv sync --frozen --extra ann --extra report --extra tracking
       - run: uv run pytest --cov-report=xml
       - uses: actions/upload-artifact@v4
         if: matrix.python-version == '3.12'

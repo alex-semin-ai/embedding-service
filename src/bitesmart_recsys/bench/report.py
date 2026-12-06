@@ -8,6 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .runner import Result
+from .tracking import write_parquet
 
 
 def write_csv(results: list[Result], path: Path) -> None:
@@ -63,4 +64,7 @@ def write_report(results: list[Result], out_dir: Path, k: int = 10) -> dict[str,
     write_csv(results, paths["csv"])
     paths["json"].write_text(json.dumps([r.as_dict() for r in results], indent=2), encoding="utf-8")
     paths["markdown"].write_text(to_markdown(results, k), encoding="utf-8")
+    parquet = write_parquet(results, out_dir / "results.parquet")
+    if parquet is not None:
+        paths["parquet"] = parquet
     return paths

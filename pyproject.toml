@@ -25,7 +25,8 @@ dependencies = [
 [project.optional-dependencies]
 ann = ["hnswlib>=0.8"]
 ui = ["streamlit>=1.40"]
-report = ["matplotlib>=3.8"]
+report = ["matplotlib>=3.8", "pyarrow>=15"]
+tracking = ["mlflow-skinny>=2.14"]
 
 [dependency-groups]
 dev = [
@@ -53,8 +54,9 @@ packages = ["src/bitesmart_recsys"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-q --cov=bitesmart_recsys --cov-report=term-missing --cov-fail-under=70"
-markers = ["slow: needs the real model download or a live Qdrant server"]
+addopts = "-q -m 'not slow' --cov=bitesmart_recsys --cov-report=term-missing --cov-fail-under=70"
+markers = ["slow: needs the real model download, run with pytest -m slow --no-cov"]
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 omit = [
@@ -82,5 +84,5 @@ plugins = ["pydantic.mypy"]
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["faiss.*", "hnswlib.*", "onnxruntime.*", "tokenizers.*", "matplotlib.*", "zstandard.*", "streamlit.*"]
+module = ["faiss.*", "hnswlib.*", "onnxruntime.*", "tokenizers.*", "matplotlib.*", "zstandard.*", "streamlit.*", "pyarrow.*", "mlflow.*"]
 ignore_missing_imports = true

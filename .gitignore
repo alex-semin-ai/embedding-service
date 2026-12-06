@@ -17,3 +17,6 @@ data/catalog_vectors.npy
 .idea/
 .vscode/
 data/real/
+mlruns/
+mlartifacts/
+mlflow.db

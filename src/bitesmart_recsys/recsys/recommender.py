@@ -6,6 +6,7 @@ rerank (category transition, diversity) -> explanations.
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 from typing import Any
@@ -46,8 +47,17 @@ class RecommendationResult(BaseModel):
 
 class Recommender:
     def __init__(self, catalog: Catalog, index: VectorIndex) -> None:
-        self.catalog = catalog
-        self.index = index
+        # catalog and index always change together, as one tuple, so a search running in
+        # another thread never sees a new index with an old catalog
+        self._state = (catalog, index)
+
+    @property
+    def catalog(self) -> Catalog:
+        return self._state[0]
+
+    @property
+    def index(self) -> VectorIndex:
+        return self._state[1]
 
     @classmethod
     def build(cls, catalog: Catalog, index: VectorIndex) -> Recommender:
@@ -70,8 +80,11 @@ class Recommender:
             [*self.catalog.products, *products],
             np.concatenate([self.catalog.vectors, np.asarray(vectors, np.float32)]),
         )
-        self.index.build(merged.vectors, merged.payloads)
-        self.catalog = merged
+        # build a copy, so searches keep using the old index until the swap below
+        index = copy.copy(self.index)
+        index._mask_cache = {}
+        index.build(merged.vectors, merged.payloads)
+        self._state = (merged, index)
         return len(merged)
 
     def search_vector(
@@ -79,20 +92,24 @@ class Recommender:
     ) -> list[Candidate]:
         """Plain filtered similarity search for a query vector (no source product)."""
         config = config or RecommendationConfig()
+        catalog, index = self._state
         flt = build_filter(config, None)
-        ids, scores = self.index.search(np.asarray(vector, np.float32)[None, :], k, flt)
-        return self._candidates(ids[0], scores[0], config.similarity.min_score)
+        ids, scores = index.search(np.asarray(vector, np.float32)[None, :], k, flt)
+        raw = self._candidates(catalog, ids[0], scores[0], config.similarity.min_score)
+        # same defence in depth as recommend(), the index filter is never trusted alone
+        return verify_hard_constraints(raw, config, None)
 
-    def _candidates(self, ids: Any, scores: Any, min_score: float) -> list[Candidate]:
+    @staticmethod
+    def _candidates(catalog: Catalog, ids: Any, scores: Any, min_score: float) -> list[Candidate]:
         out: list[Candidate] = []
         for row, score in zip(ids, scores, strict=True):
-            if row < 0 or score < min_score:
+            if row < 0 or row >= len(catalog) or score < min_score:
                 continue
             out.append(
                 Candidate(
-                    id=self.catalog.products[row].id,
+                    id=catalog.products[row].id,
                     similarity=float(score),
-                    payload=self.catalog.payloads[row],
+                    payload=catalog.payloads[row],
                 )
             )
         return out
@@ -105,14 +122,15 @@ class Recommender:
     ) -> RecommendationResult:
         config = config or RecommendationConfig()
         started = time.perf_counter()
-        row = self.catalog.row_of(source_id)
-        source = self.catalog.payloads[row]
+        catalog, index = self._state
+        row = catalog.row_of(source_id)
+        source = catalog.payloads[row]
 
         flt = build_filter(config, source, source_id)
-        ids, scores = self.index.search(
-            self.catalog.vectors[row : row + 1], config.candidate_search.limit, flt
+        ids, scores = index.search(
+            catalog.vectors[row : row + 1], config.candidate_search.limit, flt
         )
-        raw = self._candidates(ids[0], scores[0], config.similarity.min_score)
+        raw = self._candidates(catalog, ids[0], scores[0], config.similarity.min_score)
         verified = verify_hard_constraints(raw, config, source, source_id)
         scored = CandidateScorer(config).score(verified)
         scored = Reranker(config).apply(scored, source)
@@ -133,7 +151,7 @@ class Recommender:
         ]
         elapsed_ms = round(1000 * (time.perf_counter() - started), 3)
         stats = {
-            "index": self.index.name,
+            "index": index.name,
             "retrieved": len(raw),
             "after_verification": len(verified),
             "returned": len(items),

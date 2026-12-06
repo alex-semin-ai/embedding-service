@@ -19,7 +19,17 @@ and measures.
 ## Run the demo with one command
 
 Requirements are Docker with Compose v2 and at least 2.5 GB of RAM available to Docker. The demo
-was verified with exactly that on a 3.4 GB laptop, and the first start takes several minutes.
+was verified with exactly that on a 3.4 GB laptop.
+
+The fastest way uses the published image from Docker Hub, which already contains the model.
+
+```bash
+docker compose --profile demo pull
+docker compose --profile demo up --no-build --abort-on-container-exit --exit-code-from demo
+```
+
+To build the image from this source instead (several minutes, it compiles hnswlib and downloads the
+model on the first start), run
 
 ```bash
 docker compose --profile demo up --build --abort-on-container-exit --exit-code-from demo
@@ -39,8 +49,10 @@ the fp32 model (470 MB, needs about 1 GB of free RAM) run
 `BITESMART_ONNX_FILE=onnx/model.onnx docker compose --profile demo up --build ...` (PowerShell
 `$env:BITESMART_ONNX_FILE="onnx/model.onnx"`).
 
-The first start downloads the model into a Docker volume. Later starts reuse it.
-To keep the server running and call it yourself, use `docker compose up -d --build`, then
+With the published image the model is already inside. With `--build` the first start downloads it
+into a Docker volume, and later starts reuse it.
+To keep the server running and call it yourself, use `docker compose up -d --no-build` (after the
+pull) or `docker compose up -d --build`, then
 
 ```bash
 curl http://localhost:8000/v1/embeddings -H "Content-Type: application/json" \
@@ -556,7 +568,19 @@ configs/       recommendation settings
 
 ## Docker image
 
-The published image is public on Docker Hub as `seminaleksandr/bitesmart-recsys:latest`.
+The published image is public on Docker Hub as `seminaleksandr/bitesmart-recsys:latest`. It is built
+by GitHub Actions after CI passes on `main`, and each build is also tagged `sha-<commit>`. Both model
+files are baked in, so it starts without network access.
 
 ```bash
 docker pull seminaleksandr/bitesmart-recsys:latest
+```
+
+To run only the API (synthetic catalog, FAISS HNSW index, int8 model) without compose, use
+
+```bash
+docker run --rm -p 8000:8000 -e BITESMART_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx   seminaleksandr/bitesmart-recsys:latest
+```
+
+Then open `http://localhost:8000/` for the web app, or call `/v1/embeddings` as shown above.
+

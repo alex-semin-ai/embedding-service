@@ -8,12 +8,15 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+# hnswlib compiles with -march=native by default. On a CI server that adds AVX-512 code, which
+# crashes with "illegal instruction" (exit 132) on most laptops. Build it for any x86-64 CPU.
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never HNSWLIB_NO_NATIVE=1
 
-# Dependencies first so this layer is cached until the lock file changes
+# Dependencies first so this layer is cached until the lock file changes.
+# --refresh-package makes uv rebuild hnswlib instead of reusing a wheel built with other flags.
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project --extra ann
+    uv sync --frozen --no-dev --no-install-project --extra ann --refresh-package hnswlib
 
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \

@@ -30,9 +30,11 @@ services:
       qdrant:
         condition: service_healthy
 
-  # One command demo: docker compose --profile demo up --build --abort-on-container-exit --exit-code-from demo
+  # One command demo, see the README. Both services use the same image, pulled from Docker Hub
+  # (docker compose --profile demo pull) or built here (up --build).
   demo:
     build: .
+    image: ${DOCKERHUB_USERNAME:-seminaleksandr}/bitesmart-recsys:latest
     profiles: ["demo"]
     command: ["bitesmart", "demo"]
     environment:

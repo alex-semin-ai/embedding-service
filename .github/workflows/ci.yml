@@ -54,6 +54,16 @@ jobs:
           tags: bitesmart-recsys:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Check that compiled code runs on CPUs without AVX-512
+        # the runner has AVX-512, most laptops do not. zmm registers mean AVX-512 code.
+        run: |
+          id=$(docker create bitesmart-recsys:ci)
+          docker cp "$id":/app/.venv/lib/python3.12/site-packages/ ./site-packages
+          docker rm "$id"
+          so=$(find ./site-packages -name 'hnswlib*.so')
+          count=$(objdump -d "$so" | grep -c '%zmm' || true)
+          echo "AVX-512 instructions in $so: $count"
+          test -n "$so" && test "$count" -eq 0
       - name: Smoke test the container with the offline hash embedder
         run: |
           docker run -d --name api -p 8000:8000 \

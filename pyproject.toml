@@ -71,6 +71,10 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "T20", "N", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# the page template is HTML and JavaScript inside a string, its lines cannot be wrapped
+"docs/demo/build_demo.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.11"
 strict = true

@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import re
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / "docs" / "benchmarks" / "kaggle_20261122"
 TOUR_LOG = ROOT / "docs" / "demo" / "tour_run.log"
@@ -69,7 +71,7 @@ def main() -> None:
     }
     page = TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False))
     OUT.write_text(page, encoding="utf-8")
-    print(f"wrote {OUT} ({len(page) // 1024} KB)")
+    logger.info("wrote %s (%d KB)", OUT, len(page) // 1024)
 
 
 TEMPLATE = r"""<!doctype html>
@@ -425,4 +427,5 @@ if(!TABS.some(([k])=>k===(location.hash||"").slice(1)))show("overview");
 """
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

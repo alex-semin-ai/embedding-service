@@ -516,3 +516,10 @@ tests/         pytest suite
 docs/          architecture and benchmark results
 configs/       recommendation settings
 ```
+
+## Docker image
+
+The published image is public on Docker Hub as `seminaleksandr/bitesmart-recsys:latest`.
+
+```bash
+docker pull seminaleksandr/bitesmart-recsys:latest

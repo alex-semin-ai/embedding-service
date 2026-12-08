@@ -491,6 +491,34 @@ def real_bench_cmd(
     typer.echo(f"results in {target}")
 
 
+@app.command("filter-bench")
+def filter_bench_cmd(
+    vectors: Annotated[Path, typer.Option(help="Merged vectors.npy from embed-subset")],
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    indexes: Annotated[str, typer.Option(help="Comma list of faiss, hnswlib, qdrant")] = "faiss",
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+    queries: int = 1000,
+    qdrant_url: Annotated[str | None, typer.Option(envvar="BITESMART_QDRANT_URL")] = None,
+) -> None:
+    """Figure F6, recall and latency under unusual metadata filters. Writes a new folder."""
+    from datetime import datetime
+
+    from bitesmart_recsys.bench.real import load_real_data
+    from bitesmart_recsys.bench.special_filters import run_special_filters
+
+    _settings()
+    target = _new_path(out_dir or Path("bench_out") / f"filters_{datetime.now():%Y%m%d_%H%M%S}")
+    data = load_real_data(vectors, subset, queries)
+    rows = run_special_filters(
+        data,
+        [x for x in indexes.split(",") if x],
+        target,
+        qdrant_url=qdrant_url,
+        progress=lambda m: typer.echo(f"  {m}", err=True),
+    )
+    typer.echo(f"{len(rows)} rows, results in {target}")
+
+
 @app.command("build-quality-task")
 def build_quality_task_cmd(
     subset: Path = Path("data/real/off_100k.jsonl"),

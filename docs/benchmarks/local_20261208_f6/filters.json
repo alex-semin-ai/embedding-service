@@ -1,0 +1,67 @@
+{
+  "none": {
+    "rule": "no filter",
+    "why": "baseline",
+    "share": 1.0
+  },
+  "nutriscore_a": {
+    "rule": "Nutri-Score is A",
+    "why": "63% of the survivors are plant based (25% of the catalog), a third fruit and vegetables",
+    "share": 0.1302
+  },
+  "nova_1": {
+    "rule": "NOVA group 1, unprocessed food",
+    "why": "68% of the survivors are plant based, 20% cereals and potatoes, so they form dense groups",
+    "share": 0.1074
+  },
+  "nova4_and_nutri_a": {
+    "rule": "NOVA 4 and Nutri-Score A together",
+    "why": "two labels that rarely agree, scattered survivors (plant based 35%, desserts 18%)",
+    "share": 0.0364
+  },
+  "protein10_sugar5": {
+    "rule": "protein at least 10 g and sugar at most 5 g per 100 g",
+    "why": "a numeric range on two columns, meat 22% and plant based 20%",
+    "share": 0.1854
+  },
+  "protein20_sugar5_nova3": {
+    "rule": "protein at least 20 g, sugar at most 5 g and NOVA at most 3",
+    "why": "three rules at once, 39% of the survivors are cheese and dairy",
+    "share": 0.0397
+  },
+  "salt_le_0.1": {
+    "rule": "salt at most 0.1 g per 100 g",
+    "why": "a numeric limit, plant based 49%, snacks 26%, beverages 19%",
+    "share": 0.2152
+  },
+  "kcal_le_50": {
+    "rule": "at most 50 kcal per 100 g",
+    "why": "a low energy limit, beverages 35%, plant based 50%, fruit and vegetables 30%",
+    "share": 0.1097
+  },
+  "non_us": {
+    "rule": "not sold in the United States",
+    "why": "an exclusion (must_not) that keeps 21%, mixed survivors (plant based 35%, snacks 27%)",
+    "share": 0.2127
+  },
+  "no_milk_gluten_nuts": {
+    "rule": "no milk, gluten or nuts in the allergens",
+    "why": "three exclusions at once, the typical shopper rule, keeps products with no allergen data",
+    "share": 0.4443
+  },
+  "organic": {
+    "rule": "has the organic label",
+    "why": "a label spread over many categories (plant based 43%, snacks 22%)",
+    "share": 0.0762
+  },
+  "vegan_label": {
+    "rule": "has the vegan label",
+    "why": "a rare label, plant based 49%, snacks 26%",
+    "share": 0.0195
+  },
+  "organic_nutri_ab_non_us": {
+    "rule": "organic, Nutri-Score A or B, and not sold in the United States",
+    "why": "a label, an OR group and an exclusion, 80% of the survivors are plant based",
+    "share": 0.0114
+  }
+}

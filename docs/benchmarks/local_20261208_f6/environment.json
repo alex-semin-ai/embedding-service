@@ -1,0 +1,13 @@
+{
+  "python": "3.12.11",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD",
+  "cpu_count": 6,
+  "ram_gb": 3.4,
+  "libraries": {
+    "numpy": "2.5.4",
+    "faiss-cpu": "1.15.1",
+    "hnswlib": null,
+    "qdrant-client": "1.13.3"
+  }
+}

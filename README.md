@@ -512,6 +512,28 @@ recall@10 и задержка p50 в мс (в ячейке через косую
 Сравнивались четыре текстовых варианта. E1 это только название. E2 добавляет хвост категории. E3 использует
 название, хвост категории и метки. E4 добавляет аллергены, питательные вещества в компактной записи, Nutri-Score и NOVA.
 
+Какие поля входят в текст каждого варианта (знак + значит, что поле есть в тексте)
+
+| Поле продукта | E1 | E2 | E3 | E4 |
+|---|---|---|---|---|
+| Название (`product_name`) | + | + | + | + |
+| Последние 4 уровня категорий (`categories_hierarchy`) | | + | + | + |
+| Метки, до 15 штук (`labels_tags`) | | | + | + |
+| Аллергены (`allergens_hierarchy`) | | | | + |
+| Питательные вещества на 100 г (энергия, жиры, сахара, клетчатка, белок, соль и другие) | | | | + |
+| Nutri-Score и NOVA | | | | + |
+
+Один и тот же продукт, как он выглядит в тексте для эмбеддинга (перед текстом ставится префикс `passage: `)
+
+| Вариант | Текст |
+|---|---|
+| E1 | `Total greek strained yogurt` |
+| E2 | `Total greek strained yogurt desserts, dairy-desserts, fermented-dairy-desserts, yogurts` |
+| E3 | `Total greek strained yogurt \| desserts, dairy-desserts, fermented-dairy-desserts, yogurts \| no-gmos, non-gmo-project` |
+| E4 | `Total greek strained yogurt \| desserts, dairy-desserts, fermented-dairy-desserts, yogurts \| no-gmos, non-gmo-project \| allergens: milk \| energy 140kcal, saturated fat 3g, sugars 19.3g, fiber 0g, protein 7.3g, salt 0.1g \| nutriscore C, nova 3` |
+
+Перед записью текста названия очищаются от языковых префиксов (`en:`) и пустых значений, повторы убираются. Если все слова категории уже есть в названии, такая категория пропускается. Запросы эмбеддятся с префиксом `query: `. Все остальные числа, то есть количество токенов, скорость и качество по двум задачам, приведены в таблице ниже.
+
 | Вариант | Токены | A MRR@10 | A hit@1 | A hit@10 | B MRR@10 | B hit@10 | B recall@10 | B nDCG@10 |
 |---|---|---|---|---|---|---|---|---|
 | E1 | 11.2 | 0.924 | 0.890 | 0.978 | 0.026 | 0.063 | 0.022 | 0.018 |

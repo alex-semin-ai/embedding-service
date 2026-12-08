@@ -90,6 +90,10 @@ main{max-width:1180px;margin:0 auto;padding:22px 16px 60px;min-height:70vh;outli
 /* rules bar */
 .rules{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;display:grid;gap:10px}
 .rules-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.rules select,.rules input[type=number]{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit}
+.rules input[type=number]{width:96px}
+.rules details.how{margin-top:0}
+.nova-list{margin:8px 0 8px 18px;display:grid;gap:6px}
 .rules input[type=text]{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 14px;font:inherit;min-width:190px}
 
 /* product grid + cards */

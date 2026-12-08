@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Literal
 
@@ -66,6 +67,29 @@ class HardConstraints(BaseModel):
     nutrient_caps: dict[str, float] = Field(
         default_factory=dict, description="Absolute caps per 100g, e.g. {'sugars_100g': 5}"
     )
+    nutrient_floors: dict[str, float] = Field(
+        default_factory=dict, description="Absolute minimums per 100g, e.g. {'proteins_100g': 10}"
+    )
+    nova_groups: list[int] = Field(
+        default_factory=list,
+        description="Allowed NOVA groups (1 to 4). Empty means any. A product with no NOVA "
+        "group is left out when this is set, because the rule cannot be checked for it.",
+    )
+
+    @field_validator("nutrient_caps", "nutrient_floors")
+    @classmethod
+    def _non_negative(cls, values: dict[str, float]) -> dict[str, float]:
+        for name, value in values.items():
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be a number that is zero or more")
+        return values
+
+    @field_validator("nova_groups")
+    @classmethod
+    def _nova_range(cls, values: list[int]) -> list[int]:
+        if any(v not in (1, 2, 3, 4) for v in values):
+            raise ValueError("NOVA groups are 1, 2, 3 and 4")
+        return sorted(set(values))
 
     @field_validator("forbidden_allergens", "forbidden_traces")
     @classmethod

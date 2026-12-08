@@ -45,6 +45,9 @@ NUTRIENT_ALIASES: dict[str, str] = {
     "energy_kcal": "energy-kcal_100g",
     "protein": "proteins_100g",
     "proteins": "proteins_100g",
+    "fiber": "fiber_100g",
+    "fibre": "fiber_100g",
+    "saturated_fat": "saturated-fat_100g",
 }
 
 
@@ -106,6 +109,11 @@ def build_filter(
 
     for name, cap in hard.nutrient_caps.items():
         must.append(Condition(nutriment_key(name), "lte", float(cap)))
+    for name, floor in hard.nutrient_floors.items():
+        must.append(Condition(nutriment_key(name), "gte", float(floor)))
+
+    if hard.nova_groups:
+        must.append(Condition("nova_group", "any", tuple(hard.nova_groups)))
 
     return Filter(must=tuple(must), must_not=tuple(must_not))
 

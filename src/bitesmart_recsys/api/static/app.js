@@ -31,7 +31,8 @@ const store = {
   set(key, value) { try { localStorage.setItem("bs_" + key, JSON.stringify(value)); } catch { /* private mode */ } },
 };
 const state = {
-  rules: { vegan: false, lactose: false, samecat: false, healthier: false, allergens: [], ...store.get("rules", {}) },
+  rules: { vegan: false, lactose: false, samecat: false, healthier: false, allergens: [],
+    nutrient: "", nutMode: "lte", nutValue: "", nova: [], ...store.get("rules", {}) },
   saved: store.get("saved", []),
   recent: store.get("recent", []),
   cache: new Map(),
@@ -92,7 +93,22 @@ function nsScale(p) {
     ["a", "b", "c", "d", "e"].map((x) => h("span", { class: "ns" + (x === g ? " on" : ""), "data-g": x }, x.toUpperCase())));
 }
 const NOVA = { 1: "unprocessed", 2: "culinary ingredient", 3: "processed", 4: "ultra processed" };
-const novaBadge = (p) => (p.nova ? h("span", { class: "nova", title: "NOVA group " + p.nova }, `NOVA ${p.nova}, ${NOVA[p.nova] || ""}`) : null);
+// NOVA sorts food by how much industry has processed it, not by nutrients (researchers at the University of Sao Paulo)
+const NOVA_INFO = {
+  1: ["Unprocessed or minimally processed", "Fresh, dried or frozen fruit and vegetables, plain milk, eggs, meat, fish, plain rice and pasta, nuts."],
+  2: ["Processed culinary ingredients", "Oils, butter, sugar, salt, honey and flour. They are used to cook other food and are rarely eaten alone."],
+  3: ["Processed foods", "Group 1 foods with salt, sugar or oil added, for example canned vegetables, cheese, simple bread and salted nuts."],
+  4: ["Ultra-processed foods", "Industrial recipes with additives that you would not use at home, for example soft drinks, packaged snacks, sweet cereals, instant noodles and many ready meals."],
+};
+const novaBadge = (p) => (p.nova ? h("span", { class: "nova", title: `NOVA group ${p.nova}. ${NOVA_INFO[p.nova]?.[0] || ""}` }, `NOVA ${p.nova}, ${NOVA[p.nova] || ""}`) : null);
+const novaNote = (p) => (p.nova && NOVA_INFO[p.nova]
+  ? h("p", { class: "muted small", style: "margin-top:10px" }, h("b", {}, `NOVA ${p.nova}. ${NOVA_INFO[p.nova][0]}. `), NOVA_INFO[p.nova][1]) : null);
+function novaExplainer() {
+  return h("details", { class: "how nova-info" }, h("summary", {}, "What is NOVA?"),
+    h("p", { style: "margin-top:8px" }, "NOVA sorts food into four groups by how much it is processed. It looks at the processing, not at sugar, salt or calories, so a product can have little sugar and still be in group 4."),
+    h("ul", { class: "nova-list" }, [1, 2, 3, 4].map((n) => h("li", {}, h("b", {}, `${n}. ${NOVA_INFO[n][0]}. `), NOVA_INFO[n][1]))),
+    h("p", { class: "small" }, "About a quarter of the products in the catalog have no NOVA group in the data. They are hidden when you pick a group."));
+}
 const nut = (p, key) => p?.nutriments?.[key + "_100g"];
 
 // traffic light limits per 100 g (UK front of pack guidance)
@@ -141,23 +157,68 @@ function pushRecent(id) {
 
 /* ------------------------------------------------------------ rules (diet and allergens) */
 const ALLERGENS = ["milk", "gluten", "nuts", "peanuts", "eggs", "soybeans", "fish", "sesame-seeds"];
+// One nutrient limit per 100 g. The start values are the "low" level of the traffic lights.
+const NUTRIENT_FILTERS = {
+  sugars: { label: "Sugars", unit: "g", mode: "lte", value: 5, step: 0.5 },
+  salt: { label: "Salt", unit: "g", mode: "lte", value: 0.3, step: 0.1 },
+  "saturated-fat": { label: "Saturated fat", unit: "g", mode: "lte", value: 1.5, step: 0.5 },
+  "energy-kcal": { label: "Energy", unit: "kcal", mode: "lte", value: 150, step: 10 },
+  proteins: { label: "Protein", unit: "g", mode: "gte", value: 10, step: 1 },
+  fiber: { label: "Fibre", unit: "g", mode: "gte", value: 3, step: 0.5 },
+};
 function constraints() {
   const r = state.rules;
+  const caps = {}, floors = {};
+  const value = Number(r.nutValue);
+  if (NUTRIENT_FILTERS[r.nutrient] && r.nutValue !== "" && Number.isFinite(value) && value >= 0) {
+    (r.nutMode === "gte" ? floors : caps)[r.nutrient + "_100g"] = value;
+  }
   return {
     forbidden_allergens: r.allergens.map((a) => "en:" + a),
     same_category_as_source: r.samecat,
     dietary: { vegan: r.vegan, lactose_free: r.lactose },
     source_nutrients: { enforce: r.healthier },
+    nutrient_caps: caps,
+    nutrient_floors: floors,
+    nova_groups: r.nova.filter((n) => [1, 2, 3, 4].includes(n)),
   };
 }
-const rulesActive = () => state.rules.vegan || state.rules.lactose || state.rules.healthier || state.rules.allergens.length;
+const rulesActive = () => state.rules.vegan || state.rules.lactose || state.rules.healthier || state.rules.allergens.length
+  || state.rules.nutrient || state.rules.nova.length;
 function rulesBar(onChange, { showSameCategory = false, showHealthier = false } = {}) {
   const box = h("div", { class: "rules", role: "group", "aria-label": "Your rules" });
   const change = () => { store.set("rules", state.rules); draw(); onChange(); };
+  let timer;
+  const pickNutrient = (key) => {
+    state.rules.nutrient = key;
+    const nf = NUTRIENT_FILTERS[key];
+    state.rules.nutMode = nf ? nf.mode : "lte";
+    state.rules.nutValue = nf ? nf.value : "";
+    change();
+  };
+  const nutrientRow = () => {
+    const nf = NUTRIENT_FILTERS[state.rules.nutrient];
+    return h("div", { class: "rules-row" },
+      h("span", { class: "muted small" }, "Nutrient per 100 g"),
+      h("select", { "aria-label": "Nutrient to limit", onchange: (e) => pickNutrient(e.target.value) },
+        h("option", { value: "", selected: !nf }, "No limit"),
+        Object.entries(NUTRIENT_FILTERS).map(([k, v]) => h("option", { value: k, selected: k === state.rules.nutrient }, v.label))),
+      nf ? [
+        h("select", { "aria-label": "At most or at least", onchange: (e) => { state.rules.nutMode = e.target.value; change(); } },
+          h("option", { value: "lte", selected: state.rules.nutMode === "lte" }, "at most"),
+          h("option", { value: "gte", selected: state.rules.nutMode === "gte" }, "at least")),
+        h("input", { type: "number", min: "0", step: String(nf.step), value: String(state.rules.nutValue), "aria-label": `${nf.label} per 100 g`,
+          oninput: (e) => {
+            state.rules.nutValue = e.target.value; store.set("rules", state.rules);
+            clearTimeout(timer); timer = setTimeout(onChange, 450);
+          } }),
+        h("span", { class: "muted small" }, nf.unit),
+      ] : null);
+  };
   const toggle = (key, text) => h("button", { class: "btn small", "aria-pressed": !!state.rules[key],
     onclick: () => { state.rules[key] = !state.rules[key]; change(); } }, text);
   function draw() {
-    box.replaceChildren(
+    box.replaceChildren(...[
       h("div", { class: "rules-row" },
         h("b", {}, "My rules"),
         toggle("vegan", "Vegan"), toggle("lactose", "Lactose free"),
@@ -169,7 +230,18 @@ function rulesBar(onChange, { showSameCategory = false, showHealthier = false } 
           h("button", { "aria-label": "Remove " + a, onclick: () => { state.rules.allergens = state.rules.allergens.filter((x) => x !== a); change(); } }, "×"))),
         ALLERGENS.filter((a) => !state.rules.allergens.includes(a)).slice(0, 6).map((a) =>
           h("button", { class: "chip link", onclick: () => { state.rules.allergens = [...state.rules.allergens, a]; change(); } }, "+ " + titleCase(a)))),
-    );
+      nutrientRow(),
+      h("div", { class: "rules-row" },
+        h("span", { class: "muted small" }, "NOVA group"),
+        [1, 2, 3, 4].map((n) => h("button", { class: "btn small", "aria-pressed": state.rules.nova.includes(n), title: NOVA_INFO[n][0],
+          onclick: () => {
+            state.rules.nova = state.rules.nova.includes(n) ? state.rules.nova.filter((x) => x !== n) : [...state.rules.nova, n].sort();
+            change();
+          } }, `${n} ${NOVA[n]}`))),
+      (state.rules.nutrient || state.rules.nova.length)
+        ? h("p", { class: "muted small" }, "Products with no data for the chosen nutrient or NOVA group are hidden, because the rule cannot be checked for them.") : null,
+      novaExplainer(),
+    ].filter(Boolean));
   }
   draw();
   return box;
@@ -312,6 +384,7 @@ async function productView(id, my) {
             h("div", { style: "min-width:0" }, h("h1", {}, p.product_name),
               h("p", { class: "muted" }, [p.brand, cat ? titleCase(cat) : null].filter(Boolean).join(", ")))),
           h("div", { class: "badges" }, nsScale(p), novaBadge(p)),
+          novaNote(p),
           h("div", { class: "btnrow" },
             h("button", { class: "btn primary", onclick: () => $("#swaps").scrollIntoView() }, "See better swaps"),
             (() => { const b = h("button", { class: "btn", "aria-pressed": isSaved(p.id) }, isSaved(p.id) ? "Saved" : "Save"); b.onclick = () => { toggleSaved(p.id); b.setAttribute("aria-pressed", isSaved(p.id)); b.textContent = isSaved(p.id) ? "Saved" : "Save"; }; return b; })())),

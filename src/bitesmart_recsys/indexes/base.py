@@ -19,6 +19,10 @@ class IndexUnavailableError(RuntimeError):
     """The optional library behind a backend is not installed."""
 
 
+# A web page can send many different nutrient limits, so the cache must stay small.
+MASK_CACHE_SIZE = 64
+
+
 class VectorIndex(ABC):
     """Inner product index over L2-normalised vectors (cosine similarity).
 
@@ -80,6 +84,8 @@ class VectorIndex(ABC):
         mask = self._mask_cache.get(flt)
         if mask is None:
             mask = compute_mask(self._payloads, flt)
+            if len(self._mask_cache) >= MASK_CACHE_SIZE:
+                self._mask_cache.pop(next(iter(self._mask_cache)))  # drop the oldest
             self._mask_cache[flt] = mask
         return mask
 

@@ -1,67 +1,67 @@
 # BiteSmart RecSys
 
-[Русская версия](README.ru.md)
+Сервер `/v1/embeddings`, совместимый с OpenAI, с динамическим батчингом, бенчмарк, который сравнивает
+векторные индексы (NumPy exact, FAISS Flat/HNSW/IVF, hnswlib, Qdrant) по recall@10 в зависимости от задержки
+и памяти, в том числе при фильтрах по метаданным, и рекомендательная система замены продуктов, построенная
+на их основе.
 
-An OpenAI-compatible `/v1/embeddings` server with dynamic batching, a benchmark that compares
-vector indexes (NumPy exact, FAISS Flat/HNSW/IVF, hnswlib, Qdrant) on recall@10 versus latency
-and memory with metadata filters, and a product substitution recommender built on top of it.
+Модель называется `intfloat/multilingual-e5-small` (размерность 384). В проекте никакие модели не обучаются.
 
-The model is `intfloat/multilingual-e5-small` (384 dimensions). No model is trained here.
+## Задача
 
-## The task
+Пользователь хочет заменить продукт из магазина. Нужно предложить безопасные и разумные замены,
+которые учитывают аллергены, диеты и ограничения по питательным веществам. Для этого проект строит
+и измеряет три вещи.
 
-Given a grocery product the user wants to replace, return safe and sensible substitutes that
-respect allergens, diets and nutrient limits. This needs three things that this project builds
-and measures.
+1. Быстрый сервис эмбеддингов, который другие инструменты могут вызывать стандартным клиентом OpenAI.
+2. Векторный индекс с фильтрами по метаданным, выбранный на основе измерений, а не догадок.
+3. Рекомендательную систему, которая считает аллергены и диеты жесткими ограничениями, а не мягкими баллами.
 
-1. A fast embedding service that other tools can call with the standard OpenAI client.
-2. A vector index that supports metadata filters, chosen with evidence instead of guesswork.
-3. A recommender that treats allergens and diets as hard constraints, never as soft scores.
+## Запуск демо одной командой
 
-## Run the demo with one command
+Нужны Docker с Compose v2 и не менее 2,5 ГБ оперативной памяти, доступной Docker. Демо проверено
+ровно на такой конфигурации, на ноутбуке с 3,4 ГБ ОЗУ.
 
-Requirements are Docker with Compose v2 and at least 2.5 GB of RAM available to Docker. The demo
-was verified with exactly that on a 3.4 GB laptop.
-
-The fastest way uses the published image from Docker Hub, which already contains the model.
+Самый быстрый способ использует готовый образ с Docker Hub, в котором модель уже есть.
 
 ```bash
 docker compose --profile demo pull
 docker compose --profile demo up --no-build --abort-on-container-exit --exit-code-from demo
 ```
 
-To build the image from this source instead (several minutes, it compiles hnswlib and downloads the
-model on the first start), run
+Чтобы собрать образ из этих исходников (это занимает несколько минут, потому что компилируется hnswlib,
+а модель скачивается при первом запуске), выполните
 
 ```bash
 docker compose --profile demo up --build --abort-on-container-exit --exit-code-from demo
 ```
 
-This starts Qdrant, the model server and the API, waits until the model is loaded, and then runs a scripted tour.
+Команда запускает Qdrant, сервер модели и API, ждет, пока модель загрузится, и затем проходит по
+сценарию демонстрации.
 
-1. Calls `/v1/embeddings` and prints cosine similarities.
-2. Sends 48 concurrent single-text requests and prints the batching statistics.
-3. Runs a filtered semantic search (vegan, no milk allergen).
-4. Builds a substitution recommendation with hard constraints and prints the reasons.
-5. Benchmarks the indexes on 5000 vectors, including the Qdrant server.
+1. Вызывает `/v1/embeddings` и печатает косинусные сходства.
+2. Отправляет 48 одновременных запросов по одному тексту и печатает статистику батчинга.
+3. Выполняет семантический поиск с фильтром (веганские продукты без аллергена "молоко").
+4. Строит рекомендацию замены с жесткими ограничениями и печатает причины.
+5. Прогоняет бенчмарк индексов на 5000 векторов, включая сервер Qdrant.
 
-By default compose uses the int8 model (`onnx/model_qint8_avx512_vnni.onnx`, 120 MB). It is the same
-model that produced the benchmark vectors, and it loads in about a minute on a small machine. To use
-the fp32 model (470 MB, needs about 1 GB of free RAM) run
-`BITESMART_ONNX_FILE=onnx/model.onnx docker compose --profile demo up --build ...` (PowerShell
+По умолчанию compose использует int8-модель (`onnx/model_qint8_avx512_vnni.onnx`, 120 МБ). Это та же
+модель, которая создала векторы для бенчмарка, и на небольшой машине она загружается примерно за минуту.
+Чтобы взять fp32-модель (470 МБ, нужно около 1 ГБ свободной памяти), выполните
+`BITESMART_ONNX_FILE=onnx/model.onnx docker compose --profile demo up --build ...` (в PowerShell
 `$env:BITESMART_ONNX_FILE="onnx/model.onnx"`).
 
-With the published image the model is already inside. With `--build` the first start downloads it
-into a Docker volume, and later starts reuse it.
-To keep the server running and call it yourself, use `docker compose up -d --no-build` (after the
-pull) or `docker compose up -d --build`, then
+В готовом образе модель уже лежит внутри. При запуске с `--build` модель скачивается при первом старте
+и сохраняется в томе Docker, а последующие запуски используют ее повторно.
+Чтобы оставить сервер работающим и вызывать его самостоятельно, используйте `docker compose up -d --no-build`
+(после `pull`) или `docker compose up -d --build`, а затем
 
 ```bash
 curl http://localhost:8000/v1/embeddings -H "Content-Type: application/json" \
   -d '{"model":"intfloat/multilingual-e5-small","input":["greek yogurt","шоколадный батончик"]}'
 ```
 
-Or with the official SDK, unchanged.
+Или через официальный SDK, без изменений.
 
 ```python
 from openai import OpenAI
@@ -71,169 +71,175 @@ result = client.embeddings.create(model="intfloat/multilingual-e5-small", input=
 print(len(result.data[0].embedding))  # 384
 ```
 
-## Web app for trying the service (no Docker)
+## Веб-приложение для знакомства с сервисом (без Docker)
 
-The API serves a small web app at `/` (also `/ui`). It works like a real food shop helper.
+API отдает небольшое веб-приложение по адресу `/` (также `/ui`). Оно работает как помощник в настоящем
+продуктовом магазине. Надписи в интерфейсе английские, поэтому ниже они приведены в кавычках как есть.
 
-- Search by name or describe a product in any language. The header search suggests products as you type.
-- Every result opens a product page with Nutri-Score, NOVA group, allergens, labels, a nutrition table with
-  traffic lights, ingredients and categories.
-- Each product page lists better swaps, checked against "My rules" (vegan, lactose free, never contains
-  chosen allergens, same category, not worse in sugar, salt, fat and energy). Swaps show the match percentage
-  and what changes, for example "sugars -8 g". Click any swap to open it and walk on.
-- "Compare" puts a product and a swap side by side with a plain summary, and warns when the swap adds an allergen.
-- Save products with the heart, copy the saved list, switch light and dark theme. Rules, saved items and
-  recently viewed items are kept in the browser.
+- Ищите по названию или описывайте продукт на любом языке. Строка поиска в шапке подсказывает продукты по мере ввода.
+- Каждый результат открывает страницу продукта с Nutri-Score, группой NOVA, аллергенами, метками, таблицей
+  питательных веществ со "светофорами", составом и категориями.
+- На странице продукта перечислены более подходящие замены, проверенные по правилам "My rules" (веган,
+  без лактозы, никогда не содержит выбранные аллергены, та же категория, не хуже по сахару, соли, жирам
+  и энергии). Для замен показаны процент совпадения и то, что меняется, например "sugars -8 g". Нажмите на
+  любую замену, чтобы открыть ее и идти дальше.
+- "Compare" ставит продукт и замену рядом, дает простое резюме и предупреждает, если замена добавляет аллерген.
+- Сохраняйте продукты сердечком, копируйте список сохраненного, переключайте светлую и темную тему. Правила,
+  сохраненные и недавно просмотренные продукты хранятся в браузере.
 
 ```bash
 powershell -File .\run_local.ps1
 ```
 
-By default the script serves the real 100,000 product Open Food Facts subset. The vectors made earlier
-by `embed-subset` are loaded from `data/real/emb_E2/vectors.npy`, so nothing is embedded at start,
-and the HNSW index is built in about a minute. The page opens by itself when the server is ready.
-`-Small` uses the 2,000 product synthetic catalog instead. The same page is available from the Docker
-image at `http://localhost:8000/ui`.
+По умолчанию скрипт запускает сервис на реальной выборке Open Food Facts из 100 000 продуктов. Векторы,
+созданные ранее командой `embed-subset`, загружаются из `data/real/emb_E2/vectors.npy`, поэтому эмбеддинги при старте не строятся, а HNSW-индекс строится примерно за минуту. Страница открывается сама, когда сервер готов.
+Параметр `-Small` вместо этого берет синтетический каталог из 2 000 продуктов. Та же страница доступна
+из Docker-образа по адресу `http://localhost:8000/ui`.
 
-The server options behind it are `--catalog`, `--vectors` (saved vectors, checked against `ids.json`) and
-`--index`. The app uses `GET /products?q=`, `GET /products/{id}` and `POST /products/lookup` for product data, and the
-existing `/v1/search` and `/v1/recommend` for the swaps. The files are in `src/bitesmart_recsys/api/static`.
+За этим стоят параметры сервера `--catalog`, `--vectors` (сохраненные векторы, сверяются с `ids.json`) и
+`--index`. Для данных о продуктах приложение использует `GET /products?q=`, `GET /products/{id}` и
+`POST /products/lookup`, а для замен существующие `/v1/search` и `/v1/recommend`. Файлы лежат в
+`src/bitesmart_recsys/api/static`.
 
-Data limits. The subset has no brands and little ingredient text, and 79% of it is US products.
-Many products have no allergen or label data, so a product without data cannot be excluded by a rule.
-Adding a product through the page rebuilds the whole index, which takes about a minute at this size.
+Ограничения данных. В выборке нет брендов и почти нет текста составов, а 79% продуктов из США.
+У многих продуктов нет данных об аллергенах и метках, поэтому продукт без данных нельзя исключить правилом.
+Добавление продукта через страницу перестраивает весь индекс, а при таком размере это занимает около минуты.
 
-## More API routes and the Streamlit page
+## Другие маршруты API и страница Streamlit
 
-| Route | What it does |
+| Маршрут | Что делает |
 |---|---|
-| `GET /search?q=...&k=10&vegan=true&exclude_allergen=en:milk` | Filtered semantic search with query parameters. |
-| `GET /similar/{id}?k=7` | Substitutes for a catalog product, with reasons. |
-| `POST /index/add` | Embeds and adds up to 500 products, then rebuilds the index. Existing ids give 409. |
+| `GET /search?q=...&k=10&vegan=true&exclude_allergen=en:milk` | Семантический поиск с фильтрами в параметрах запроса. |
+| `GET /similar/{id}?k=7` | Замены для продукта из каталога, с причинами. |
+| `POST /index/add` | Строит эмбеддинги и добавляет до 500 продуктов, затем перестраивает индекс. Для уже существующих id возвращает 409. |
 
-The same search is available as `POST /v1/search` with a JSON body. A small web page calls these routes.
+Тот же поиск доступен как `POST /v1/search` с JSON в теле запроса. Эти маршруты вызывает небольшая веб-страница.
 
 ```bash
 uv sync --extra ui
 uv run streamlit run src/bitesmart_recsys/ui/streamlit_app.py
 ```
 
-The Streamlit page has three tabs. Search and Substitutes call the API (address from `BITESMART_API_URL`).
-Benchmarks draws recall@10 against latency, latency against corpus size (10K, 50K and the full 99K corpus) and latency
-under metadata filters, plus the MRR table, from the CSV files in `docs/benchmarks/kaggle_20261122`.
-Set `BITESMART_BENCH_DIR` to show another run.
+На странице Streamlit три вкладки. Вкладки Search и Substitutes обращаются к API (адрес берется из
+`BITESMART_API_URL`). Вкладка Benchmarks рисует график recall@10 в зависимости от задержки, график задержки
+в зависимости от размера корпуса (10K, 50K и полный корпус 99K) и график задержки при фильтрах по метаданным,
+а также таблицу MRR. Данные берутся из CSV-файлов в `docs/benchmarks/kaggle_20261122`.
+Чтобы показать другой прогон, задайте `BITESMART_BENCH_DIR`.
 
-## Local development
+## Локальная разработка
 
 ```bash
-uv sync --extra report          # add --extra ann for hnswlib (needs a C++ compiler)
+uv sync --extra report          # добавьте --extra ann для hnswlib (нужен компилятор C++)
 uv run pre-commit install
-make check                      # ruff, mypy strict, pytest with coverage gate 70%
+make check                      # ruff, mypy strict, pytest с порогом покрытия 70%
 uv run bitesmart --help
 ```
 
-Every `bitesmart bench` and `real-bench` run writes `results.csv`, `results.json` and
-`results.parquet` (pyarrow comes with the `report` extra). To track runs in MLflow, install
-`--extra tracking` (the light `mlflow-skinny` client) and add `--mlflow`. The server comes from
-`MLFLOW_TRACKING_URI`, and without it runs go to a local store in the project folder (ignored by git).
-The client has no web UI. To browse local runs, use `uvx mlflow ui`. Metric names look like
-`faiss_hnsw.m_16.ef_construction_200.ef_search_32.none.n_99000.recall_at_k`, one per setting, filter and size.
+Каждый запуск `bitesmart bench` и `real-bench` записывает `results.csv`, `results.json` и
+`results.parquet` (pyarrow входит в extra `report`). Чтобы отслеживать запуски в MLflow, установите
+`--extra tracking` (легкий клиент `mlflow-skinny`) и добавьте `--mlflow`. Адрес сервера берется из
+`MLFLOW_TRACKING_URI`, а без него запуски попадают в локальное хранилище в папке проекта (git его игнорирует).
+У клиента нет веб-интерфейса. Чтобы просматривать локальные запуски, используйте `uvx mlflow ui`. Названия
+метрик устроены по образцу `faiss_hnsw.m_16.ef_construction_200.ef_search_32.none.n_99000.recall_at_k`,
+по одной на каждую комбинацию настроек, фильтра и размера.
 
-The `demo` command reads the server address from `BITESMART_API_URL` (default `http://localhost:8000`)
-and the model id from `BITESMART_DEMO_MODEL` (default is the model the server reports).
+Команда `demo` читает адрес сервера из `BITESMART_API_URL` (по умолчанию `http://localhost:8000`)
+и идентификатор модели из `BITESMART_DEMO_MODEL` (по умолчанию это модель, о которой сообщает сервер).
 
-| Command | What it does |
+| Команда | Что делает |
 |---|---|
-| `bitesmart serve --catalog data/catalog.jsonl --index faiss_hnsw` | Run the API |
-| `bitesmart embed "text 1" "text 2"` | Embed locally and print the cosine matrix |
-| `bitesmart bench --n 20000 --plots` | Index benchmark, writes CSV, JSON, Parquet, Markdown, PNG into a new `bench_out/bench_<time>` folder |
-| `bitesmart bench-embed` | Throughput with and without dynamic batching |
-| `bitesmart recommend <product id> --vegan --forbid-allergen en:milk` | Substitutes in process |
-| `bitesmart generate-catalog --n 2000` | Seeded synthetic Open Food Facts style catalog |
+| `bitesmart serve --catalog data/catalog.jsonl --index faiss_hnsw` | Запускает API |
+| `bitesmart embed "text 1" "text 2"` | Строит эмбеддинги локально и печатает матрицу косинусов |
+| `bitesmart bench --n 20000 --plots` | Бенчмарк индексов, записывает CSV, JSON, Parquet, Markdown и PNG в новую папку `bench_out/bench_<time>` |
+| `bitesmart bench-embed` | Пропускная способность с динамическим батчингом и без него |
+| `bitesmart recommend <product id> --vegan --forbid-allergen en:milk` | Замены внутри процесса |
+| `bitesmart generate-catalog --n 2000` | Синтетический каталог в стиле Open Food Facts с фиксированным seed |
 
-Commands never replace existing output silently. `generate-catalog`, `build-subset` and `bench` stop
-before doing any work if their output files exist, and replace them only with `--force`.
-`embed-subset` resumes its own shard folder and stops if that folder holds the ids of another subset.
-The other commands that write files always use a new path.
+Команды никогда не заменяют существующие результаты молча. `generate-catalog`, `build-subset` и `bench`
+останавливаются до начала работы, если их выходные файлы уже есть, и заменяют их только с флагом `--force`.
+`embed-subset` продолжает работу в своей папке с шардами и останавливается, если в этой папке лежат id
+другой выборки. Остальные команды, которые пишут файлы, всегда используют новый путь.
 
-Settings come from `BITESMART_*` environment variables (or a `.env` file, see `.env.example`).
-The application never has the model id or the server address in its code. They are settings.
+Настройки берутся из переменных окружения `BITESMART_*` (или из файла `.env`, см. `.env.example`).
+В коде приложения никогда не зашиты ни идентификатор модели, ни адрес сервера. Это настройки.
 
-| Variable | Meaning |
+| Переменная | Значение |
 | --- | --- |
-| `BITESMART_EMBEDDER_BACKEND` | `onnx` (model runs in this process), `openai` (model runs on a server reached over HTTP) or `hash` (offline test double) |
-| `BITESMART_MODEL_NAME` | Model id. Required for `onnx` and `openai`. It is sent as `model` in the request |
-| `BITESMART_ONNX_FILE` | ONNX file inside the model repository (only for `onnx`) |
-| `BITESMART_EMBEDDINGS_URL` | Base URL of an OpenAI-compatible server, for example `http://embeddings:8000/v1` (only for `openai`) |
-| `BITESMART_EMBEDDINGS_API_KEY` | Optional bearer token for that server |
-| `BITESMART_DEFAULT_PREFIX` | Prefix added to search queries (`query: ` for e5 models) |
+| `BITESMART_EMBEDDER_BACKEND` | `onnx` (модель работает в этом же процессе), `openai` (модель работает на сервере, к которому идет обращение по HTTP) или `hash` (автономная заглушка для тестов) |
+| `BITESMART_MODEL_NAME` | Идентификатор модели. Обязателен для `onnx` и `openai`. Передается в запросе как `model` |
+| `BITESMART_ONNX_FILE` | ONNX-файл внутри репозитория модели (только для `onnx`) |
+| `BITESMART_EMBEDDINGS_URL` | Базовый URL сервера, совместимого с OpenAI, например `http://embeddings:8000/v1` (только для `openai`) |
+| `BITESMART_EMBEDDINGS_API_KEY` | Необязательный bearer-токен для этого сервера |
+| `BITESMART_DEFAULT_PREFIX` | Префикс, который добавляется к поисковым запросам (`query: ` для моделей e5) |
 
-The Docker image sets the model id and the ONNX file as defaults. Compose runs two services from that
-image. `embeddings` is the model server. `api` is the application, and it uses the `openai` backend, so
-it reaches the model only over HTTP. To use another provider (vLLM, llama.cpp, a cloud API) set
-`BITESMART_EMBEDDINGS_URL`, `BITESMART_EMBEDDINGS_API_KEY` and `BITESMART_MODEL_NAME`. No code changes.
+Docker-образ задает идентификатор модели и ONNX-файл по умолчанию. Compose запускает из этого образа два
+сервиса. `embeddings` это сервер модели. `api` это приложение, оно использует бэкенд `openai` и поэтому
+обращается к модели только по HTTP. Чтобы использовать другого провайдера (vLLM, llama.cpp, облачный API),
+задайте `BITESMART_EMBEDDINGS_URL`, `BITESMART_EMBEDDINGS_API_KEY` и `BITESMART_MODEL_NAME`. Менять код не нужно.
 
-Saved vectors only make sense with the model that made them. Next to `vectors.npy` there is a small
-`probe.json` (one embedded sentence). At start the server embeds that sentence with the configured model
-and refuses to start if the cosine is below 0.98. The int8 and fp32 files of one model give about 0.996.
-`embed-subset` writes the probe itself. For vectors made earlier, add the probe without embedding the
-catalog again (it re-embeds only 8 sample rows to prove the model):
+Сохраненные векторы имеют смысл только с той моделью, которая их создала. Рядом с `vectors.npy` лежит
+небольшой файл `probe.json` (одно предложение с эмбеддингом). При старте сервер строит эмбеддинг этого
+предложения настроенной моделью и отказывается запускаться, если косинус ниже 0,98. Для int8- и fp32-файлов
+одной модели он около 0,996. Команда `embed-subset` записывает этот файл сама. Для векторов, созданных раньше,
+файл можно добавить без повторного эмбеддинга каталога (команда заново строит эмбеддинги только для 8
+выборочных строк, чтобы подтвердить, какой моделью созданы векторы).
 
 ```bash
 uv run bitesmart stamp-vectors --vectors data/real/emb_E2/vectors.npy --onnx-file onnx/model_qint8_avx512_vnni.onnx
 ```
 
-## Architecture
+## Архитектура
 
 ```mermaid
 flowchart LR
-    client[Client or OpenAI SDK] -->|/v1/embeddings| api
+    client[Клиент или OpenAI SDK] -->|/v1/embeddings| api
     client -->|/v1/search, /v1/recommend| api
     subgraph server[bitesmart serve]
         api[FastAPI] --> batcher[DynamicBatcher]
         batcher --> embedder[ONNX e5-small]
         api --> rec[Recommender]
-        rec --> index[(VectorIndex interface)]
+        rec --> index[(Интерфейс VectorIndex)]
     end
     index --- numpy[NumPy exact]
     index --- faiss[FAISS Flat, HNSW, IVF]
     index --- hnswlib[hnswlib]
-    index --- qdrant[(Qdrant server)]
+    index --- qdrant[(Сервер Qdrant)]
 ```
 
-More diagrams and the full reasoning are in [docs/architecture.md](docs/architecture.md).
-The main decisions are summarised here.
+Дополнительные схемы и полные рассуждения есть в [docs/architecture.md](docs/architecture.md).
+Основные решения кратко собраны здесь.
 
-| Decision | Why |
+| Решение | Почему |
 |---|---|
-| ONNX Runtime instead of PyTorch | Smaller image, faster start. Pooling and normalisation are 10 lines with a test. |
-| Dynamic batching with one asyncio worker | Many clients send one text. Merging them gives the model bigger batches. A bounded queue answers 429. |
-| One `VectorIndex` interface and a neutral filter | Every backend is tested against the same reference and exact search. |
-| Constraints are filters and are verified again | An approximate index must never leak an allergen. A test with a filter-ignoring index proves it. |
-| Exact NumPy search as ground truth | recall@10 is computed against the exact result for the same filter. |
-| Memory measured in a fresh process | In-process RSS is noisy. Qdrant is measured from its own metrics. |
-| JSON logs, no `print` | Ruff rule `T20` enforces it. |
+| ONNX Runtime вместо PyTorch | Образ меньше, старт быстрее. Пулинг и нормализация занимают 10 строк и покрыты тестом. |
+| Динамический батчинг с одним asyncio-воркером | Многие клиенты отправляют по одному тексту. Если их объединять, модель получает батчи побольше. Ограниченная очередь отвечает кодом 429. |
+| Один интерфейс `VectorIndex` и нейтральный фильтр | Каждый бэкенд проверяется на одном и том же эталоне и точном поиске. |
+| Ограничения это фильтры, и результат проверяется еще раз | Приближенный индекс никогда не должен пропускать аллерген в выдачу. Это доказывает тест с индексом, который игнорирует фильтр. |
+| Точный поиск NumPy как эталон | recall@10 считается относительно точного результата при том же фильтре. |
+| Память измеряется в новом процессе | RSS внутри текущего процесса шумный. Память Qdrant измеряется по его собственным метрикам. |
+| JSON-логи, без `print` | Это обеспечивает правило Ruff `T20`. |
 
-## Results
+## Результаты
 
-### Dynamic batching (real model, int8 variant, 32 concurrent clients, 192 requests)
+### Динамический батчинг (реальная модель, вариант int8, 32 одновременных клиента, 192 запроса)
 
-| max batch | max wait ms | requests per s | p50 ms | p95 ms | mean batch |
+| max batch | max wait, мс | запросов в секунду | p50, мс | p95, мс | средний батч |
 |---|---|---|---|---|---|
-| 1 (no batching) | 0 | 32.2 | 901 | 1627 | 1.0 |
+| 1 (без батчинга) | 0 | 32.2 | 901 | 1627 | 1.0 |
 | 8 | 5 | 64.1 | 470 | 558 | 8.0 |
 | 32 | 10 | 87.3 | 381 | 428 | 32.0 |
 
-Batching gives 2.7 times the throughput and less than half the p50 latency under load.
-The numbers were measured on a small 3.4 GB laptop, so absolute values will differ elsewhere.
+Батчинг дает в 2,7 раза большую пропускную способность и снижает задержку p50 под нагрузкой больше чем
+вдвое. Числа измерены на небольшом ноутбуке с 3,4 ГБ памяти, поэтому на другой машине абсолютные значения
+будут другими.
 
-### Index comparison on a synthetic catalog (20 000 vectors, 384 d, 200 queries, single thread)
+### Сравнение индексов на синтетическом каталоге (20 000 векторов, размерность 384, 200 запросов, один поток)
 
-Full tables for five filters are in
+Полные таблицы для пяти фильтров лежат в
 [docs/benchmarks/index_benchmark_n20000.md](docs/benchmarks/index_benchmark_n20000.md).
-A short extract follows.
+Ниже приведена краткая выдержка.
 
-| Index | Params | recall@10 no filter | recall@10 vegan + Finland (25%) | recall@10 rare filter (1.5%) | p50 ms (no filter) | Index MB |
+| Индекс | Параметры | recall@10 без фильтра | recall@10 веган + Финляндия (25%) | recall@10 редкий фильтр (1.5%) | p50, мс (без фильтра) | Индекс, МБ |
 |---|---|---|---|---|---|---|
 | NumPy exact | | 1.000 | 1.000 | 1.000 | 153 | 29 |
 | FAISS Flat | | 1.000 | 1.000 | 1.000 | 7 | 29 |
@@ -243,31 +249,31 @@ A short extract follows.
 | FAISS IVF | nprobe 8 | 0.716 | 0.502 | 0.211 | 0.25 | 30 |
 | FAISS IVF | nprobe 32 | 0.999 | 0.763 | 0.419 | 0.36 | 30 |
 
-### Index comparison on real Open Food Facts data (99,000 products, 1,000 held-out queries)
+### Сравнение индексов на реальных данных Open Food Facts (99 000 продуктов, 1 000 контрольных запросов)
 
-These are the main results. The corpus is 99,000 real products embedded with
-`multilingual-e5-small` (int8, 384 d, text variant E2 which is the name plus the category tail).
-The 1,000 queries are other products that are not in the corpus. All three index families ran
-in one Kaggle session, so they share the same machine (4 CPU cores, 31 GB RAM, Python 3.13,
-faiss-cpu 1.16.0, hnswlib 0.8.0, Qdrant server 1.12.4 with client 1.13.3). The machine is
-saved in `environment.json`. The full tables, figures and the run log are in
+Это основные результаты. Корпус состоит из 99 000 реальных продуктов, для которых эмбеддинги построены
+моделью `multilingual-e5-small` (int8, размерность 384, текстовый вариант E2, то есть название плюс хвост
+категории). Эти 1 000 запросов это другие продукты, которых нет в корпусе. Все три семейства индексов
+были запущены в одной сессии Kaggle, поэтому они работали на одной и той же машине (4 ядра CPU, 31 ГБ ОЗУ,
+Python 3.13, faiss-cpu 1.16.0, hnswlib 0.8.0, сервер Qdrant 1.12.4 с клиентом 1.13.3). Описание машины
+сохранено в `environment.json`. Полные таблицы, графики и журнал запуска лежат в
 [docs/benchmarks/kaggle_20261122](docs/benchmarks/kaggle_20261122).
 
-How recall is measured. Recall@10 is computed against exact search that uses the same filter.
-Many products have identical text, so they have identical vectors, and which of them reaches the
-top 10 is arbitrary even for exact search. A returned product therefore counts as correct when its
-exact similarity is not below the tenth exact result and it passes the filter. With this rule exact
-search always scores 1.000, which the tables confirm.
+Как измеряется recall. Recall@10 считается относительно точного поиска с тем же фильтром.
+У многих продуктов совпадают тексты, а значит, совпадают и векторы, и то, какой из них попадет в первую
+десятку, произвольно даже для точного поиска. Поэтому найденный продукт считается правильным, если его
+точное сходство не ниже, чем у десятого результата точного поиска, и он проходит фильтр. При таком
+правиле точный поиск всегда получает 1,000, что и подтверждают таблицы.
 
-Latency is per single query, queries run one after another, and each point is one run of 1,000
-queries (not repeated). Qdrant is called over HTTP, so its latency includes the network round trip
-and the JSON encoding. It is not comparable with the in-process libraries.
+Задержка измеряется для одного запроса, запросы выполняются один за другим, а каждая точка это один
+прогон по 1 000 запросов (без повторов). К Qdrant обращаются по HTTP, поэтому в его задержку входят сетевой
+обмен и JSON-кодирование. Ее нельзя сравнивать с библиотеками, которые работают внутри процесса.
 
-#### F1 recall@10 against latency, no filter
+#### F1. recall@10 в зависимости от задержки, без фильтра
 
-![recall against latency](docs/benchmarks/kaggle_20261122/f1_recall_latency/recall_latency_none.png)
+![recall против задержки](docs/benchmarks/kaggle_20261122/f1_recall_latency/recall_latency_none.png)
 
-| Index | Setting | recall@10 | p50 ms | p99 ms | Index MB | Build s |
+| Индекс | Настройка | recall@10 | p50, мс | p99, мс | Индекс, МБ | Сборка, с |
 |---|---|---|---|---|---|---|
 | NumPy exact | | 1.000 | 7.9 | 11.9 | 145 | 0 |
 | FAISS Flat | | 1.000 | 12.2 | 19.0 | 145 | 0.1 |
@@ -280,210 +286,211 @@ and the JSON encoding. It is not comparable with the in-process libraries.
 | hnswlib | M 16, ef 32 | 0.966 | 0.18 | 0.54 | 164 | 25.5 |
 | hnswlib | M 16, ef 128 | 0.993 | 0.46 | 0.94 | 164 | 25.5 |
 | hnswlib | M 32, ef 256 | 0.997 | 0.92 | 2.02 | 182 | 27.2 |
-| Qdrant server | M 16, ef 16 | 0.978 | 4.54 | 6.14 | server +256 | 227 |
-| Qdrant server | M 16, ef 128 | 0.999 | 6.20 | 7.59 | server +256 | 227 |
+| Сервер Qdrant | M 16, ef 16 | 0.978 | 4.54 | 6.14 | сервер +256 | 227 |
+| Сервер Qdrant | M 16, ef 128 | 0.999 | 6.20 | 7.59 | сервер +256 | 227 |
 
-Index MB is the size of the index structure. For Qdrant the memory column is the growth of the
-server process, and its build time includes the upload and the wait for the background index build.
-The full grid is in `f1_recall_latency/report.md`. It has M 16, 32, 64 and ef 16 to 256 for the graph
-indexes, and nlist 256, 1024, 4096 with nprobe 1 to 64 for IVF.
+Столбец "Индекс, МБ" показывает размер структуры индекса. Для Qdrant в столбце памяти указан рост процесса
+сервера, а время сборки включает загрузку данных и ожидание фоновой сборки индекса.
+Полная сетка лежит в `f1_recall_latency/report.md`. В ней для графовых индексов есть M 16, 32, 64 и ef от 16
+до 256, а для IVF nlist 256, 1024, 4096 с nprobe от 1 до 64.
 
-#### F2 latency and cost against dataset size
+#### F2. Задержка и затраты на сборку в зависимости от размера набора данных
 
-![scaling](docs/benchmarks/kaggle_20261122/f2_scaling/scaling.png)
+![масштабирование](docs/benchmarks/kaggle_20261122/f2_scaling/scaling.png)
 
-Each index uses the setting that reached recall 0.95 at the full size. That is HNSW M 16 with ef 32,
-IVF with nlist 1024 and nprobe 16, hnswlib M 16 with ef 32 and Qdrant M 16 with ef 16.
+Для каждого индекса взята настройка, которая достигла recall 0,95 на полном размере. Это HNSW с M 16 и ef 32,
+IVF с nlist 1024 и nprobe 16, hnswlib с M 16 и ef 32 и Qdrant с M 16 и ef 16.
 
-| Index | p50 ms at 10K | 50K | 99K | Build s at 10K | 50K | 99K |
+| Индекс | p50, мс при 10K | 50K | 99K | Сборка, с при 10K | 50K | 99K |
 |---|---|---|---|---|---|---|
 | NumPy exact | 0.55 | 4.26 | 8.00 | 0 | 0 | 0 |
 | FAISS Flat | 1.09 | 6.39 | 12.20 | 0.007 | 0.08 | 0.14 |
 | FAISS HNSW | 0.137 | 0.171 | 0.188 | 1.2 | 9.9 | 22.2 |
 | FAISS IVF | 0.19 | 0.33 | 0.49 | 0.8 | 3.8 | 7.8 |
 | hnswlib | 0.131 | 0.155 | 0.161 | 1.3 | 10.4 | 23.2 |
-| Qdrant server | 5.75 | 4.58 | 4.51 | 23.6 | 56.3 | 214 |
+| Сервер Qdrant | 5.75 | 4.58 | 4.51 | 23.6 | 56.3 | 214 |
 
-#### F3 latency and recall under metadata filters
+#### F3. Задержка и recall при фильтрах по метаданным
 
-![recall against selectivity](docs/benchmarks/kaggle_20261122/f3_filters/recall_vs_selectivity.png)
-![latency against selectivity](docs/benchmarks/kaggle_20261122/f3_filters/latency_vs_selectivity.png)
+![recall в зависимости от селективности](docs/benchmarks/kaggle_20261122/f3_filters/recall_vs_selectivity.png)
+![задержка в зависимости от селективности](docs/benchmarks/kaggle_20261122/f3_filters/latency_vs_selectivity.png)
 
-There are two filter families. The random family keeps a hash bucket of the product id, so the
-filter is unrelated to the vectors. The category family keeps one category tag, so the filter is
-aligned with the vector clusters, which is the hard case. The share of products that pass is the
-real share, listed in `filters.json`. The category filter nearest to 50% passes 31.7%.
+Есть два семейства фильтров. Случайный фильтр оставляет хэш-корзину по id продукта, поэтому он никак не
+связан с векторами. Категориальный фильтр оставляет один тег категории, поэтому он согласован с кластерами
+векторов, и это самый трудный случай. Доля продуктов, которые проходят фильтр, это реальная доля, она указана
+в `filters.json`. Категориальный фильтр, ближайший к 50%, пропускает 31,7%.
 
-recall@10 at the operating points
+recall@10 в рабочих точках
 
-| Index | no filter | random 50% | random 10% | random 1% | random 0.1% | category 31.7% | category 9.7% | category 1% | category 0.1% |
+| Индекс | без фильтра | случайный 50% | случайный 10% | случайный 1% | случайный 0.1% | категория 31.7% | категория 9.7% | категория 1% | категория 0.1% |
 |---|---|---|---|---|---|---|---|---|---|
-| FAISS Flat (exact) | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| FAISS Flat (точный) | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
 | FAISS HNSW | 0.970 | 0.967 | 0.767 | 0.216 | 0.033 | 0.451 | 0.269 | 0.059 | 0.014 |
 | FAISS IVF | 0.960 | 0.954 | 0.911 | 0.606 | 0.164 | 0.523 | 0.358 | 0.063 | 0.004 |
 | hnswlib | 0.966 | 0.986 | 0.997 | 0.998 | 1.000 | 0.941 | 0.958 | 0.989 | 1.000 |
-| Qdrant server | 0.984 | 0.988 | 1.000 | 1.000 | 1.000 | 0.847 | 1.000 | 1.000 | 1.000 |
+| Сервер Qdrant | 0.984 | 0.988 | 1.000 | 1.000 | 1.000 | 0.847 | 1.000 | 1.000 | 1.000 |
 
-p50 latency in ms at the same operating points
+Задержка p50 в мс в тех же рабочих точках
 
-| Index | no filter | random 10% | random 1% | random 0.1% | category 31.7% | category 9.7% | category 1% | category 0.1% |
+| Индекс | без фильтра | случайный 10% | случайный 1% | случайный 0.1% | категория 31.7% | категория 9.7% | категория 1% | категория 0.1% |
 |---|---|---|---|---|---|---|---|---|
 | NumPy exact | 7.9 | 9.3 | 9.3 | 9.2 | 9.3 | 9.2 | 9.1 | 9.2 |
-| FAISS Flat (exact) | 11.9 | 3.2 | 0.58 | 0.38 | 7.9 | 3.2 | 0.60 | 0.38 |
+| FAISS Flat (точный) | 11.9 | 3.2 | 0.58 | 0.38 | 7.9 | 3.2 | 0.60 | 0.38 |
 | FAISS HNSW | 0.17 | 0.23 | 0.23 | 0.23 | 0.23 | 0.22 | 0.23 | 0.22 |
 | FAISS IVF | 0.48 | 0.28 | 0.22 | 0.20 | 0.26 | 0.22 | 0.21 | 0.20 |
 | hnswlib | 0.16 | 1.2 | 8.7 | 62.8 | 2.6 | 5.7 | 22.7 | 47.1 |
-| Qdrant server | 4.8 | 7.1 | 4.6 | 4.2 | 5.3 | 6.7 | 4.7 | 4.2 |
+| Сервер Qdrant | 4.8 | 7.1 | 4.6 | 4.2 | 5.3 | 6.7 | 4.7 | 4.2 |
 
-### General conclusions
+### Общие выводы
 
-- Exact against approximate search. Exact search is fast enough for small collections, because FAISS
-  Flat takes 1.1 ms at 10K products. Its latency grows with the size (12.2 ms at 99K), while HNSW stays
-  between 0.14 and 0.19 ms. At 99K products HNSW is about 65 times faster than FAISS Flat at recall 0.970,
-  and about 25 times faster at recall 0.993. The price is a build of 22 s, 14 MB more memory and a recall
-  that never reaches 1.000 in practice.
-- The main HNSW setting is efSearch. Going from ef 16 to 256 moves recall from 0.935 to 0.997 and latency
-  from 0.12 to 0.82 ms for M 16. A larger M helps only a little (0.949 against 0.935 at ef 16) and costs
-  memory (195 MB at M 64 against 159 MB at M 16) and build time.
-- IVF is cheaper to build (7.7 s against 22.5 s) but slower at the same recall. With nlist 1024 it needs
-  nprobe 16 for 0.960 at 0.48 ms, while HNSW M 16 gives 0.970 at 0.18 ms.
-- Effect of filtering. A filter that is applied inside the FAISS graph or list walk costs recall as soon
-  as it is selective. HNSW falls to 0.77 when 10% of the products pass a random filter and to 0.45 when a
-  category filter passes 31.7%. IVF behaves similarly. Latency gives no warning, because it stays flat
-  while recall collapses.
-- hnswlib keeps recall high under every filter (0.94 to 1.00) because it keeps walking the graph until it
-  finds enough passing points. The cost is latency, which rises from 0.16 ms to 62.8 ms for a filter that
-  passes 0.1%.
-- Exact search with a filter gets faster as the filter gets more selective, because only the passing
-  points are scored. FAISS Flat with an id selector takes 0.38 ms at 0.1% and 0.58 ms at 1%. That is faster
-  than every approximate index that keeps its recall. For selective filters, exact filtered search is the
-  best choice.
-- Qdrant keeps recall at 1.000 for most filters, with 4 to 7 ms of latency that hardly depends on the
-  filter. The one exception in this run is the category filter that passes 31.7%, where recall was 0.847
-  at ef 16. The cause was not investigated. The server uses payload indexes and a planner that picks a
-  strategy from the estimated number of passing points.
-- Qdrant is slower per query because of the HTTP round trip and the JSON encoding. Even with a filter that
-  passes only about 100 products the latency is 4.2 ms. In exchange it gives correct filtering,
-  persistence and an API. Its build took 203 to 227 s including the background index.
-- Quality is not the same as recall. On noisy name queries every approximate index loses a lot of MRR at
-  the settings that look good in figure F1, and only a high ef or nprobe closes the gap (see F5).
-- A short guide. For a small collection or very selective filters use exact search. For a large
-  collection with weak filters use HNSW in process. If filters are common and results must be correct,
-  use hnswlib for a small service or Qdrant for a shared service.
-- Limits. One machine with a shared CPU. One run per point (the protocol planned three repeats and a
-  median, which was not done). Latency measured one query at a time. Synthetic filters (a random bucket
-  and category tags). Int8 vectors from a corpus that is 79% US products. The earlier local runs on a
-  3.4 GB laptop show the same trends, for example the HNSW recall of 0.451 for the 31.7% category filter
-  was the same on both machines, but they are kept apart because the hardware differs.
+- Точный и приближенный поиск. Точный поиск достаточно быстр для небольших коллекций, потому что FAISS
+  Flat тратит 1,1 мс на 10K продуктов. Его задержка растет вместе с размером (12,2 мс на 99K), а у HNSW она
+  остается между 0,14 и 0,19 мс. На 99K продуктов HNSW примерно в 65 раз быстрее FAISS Flat при recall 0,970
+  и примерно в 25 раз быстрее при recall 0,993. Цена такая. Сборка занимает 22 с, памяти нужно на 14 МБ больше, а recall на практике никогда не достигает 1,000.
+- Главная настройка HNSW это efSearch. При M 16 переход от ef 16 к ef 256 поднимает recall с 0,935 до 0,997,
+  а задержку с 0,12 до 0,82 мс. Больший M помогает лишь немного (0,949 против 0,935 при ef 16) и требует больше памяти (195 МБ при M 64 против 159 МБ при M 16) и времени сборки.
+- IVF дешевле в сборке (7,7 с против 22,5 с), но при том же recall медленнее. При nlist 1024 нужен
+  nprobe 16, чтобы получить 0,960 за 0,48 мс, а HNSW с M 16 дает 0,970 за 0,18 мс.
+- Влияние фильтрации. Если фильтр применяется внутри обхода графа или списков FAISS, recall падает, как только фильтр становится селективным. HNSW падает до 0,77, когда случайный фильтр пропускает 10% продуктов, и до 0,45,
+  когда категориальный фильтр пропускает 31,7%. IVF ведет себя похоже. Задержка об этом не предупреждает,
+  потому что остается ровной, пока recall рушится.
+- hnswlib удерживает высокий recall при любых фильтрах (от 0,94 до 1,00), потому что продолжает обход графа,
+  пока не найдет достаточно подходящих точек. Платой становится задержка, которая вырастает с 0,16 мс до 62,8 мс
+  для фильтра, пропускающего 0,1%.
+- Точный поиск с фильтром становится быстрее по мере роста селективности, потому что оцениваются только
+  подходящие точки. FAISS Flat с селектором id тратит 0,38 мс при 0,1% и 0,58 мс при 1%. Это быстрее любого
+  приближенного индекса, который сохраняет recall. Для селективных фильтров точный поиск с фильтрацией это
+  лучший выбор.
+- Qdrant держит recall на уровне 1,000 для большинства фильтров, а задержка составляет от 4 до 7 мс и почти
+  не зависит от фильтра. Единственное исключение в этом запуске это категориальный фильтр, пропускающий 31,7%,
+  где recall при ef 16 был 0,847. Причину не исследовали. Сервер использует индексы по payload и планировщик,
+  который выбирает стратегию по оценке числа подходящих точек.
+- Qdrant медленнее на один запрос из-за обмена по HTTP и JSON-кодирования. Даже с фильтром, который пропускает
+  всего около 100 продуктов, задержка составляет 4,2 мс. Взамен он дает корректную фильтрацию, постоянное
+  хранение и API. Сборка заняла от 203 до 227 секунд, включая фоновое построение индекса.
+- Качество это не то же самое, что recall. На зашумленных запросах по названию любой приближенный индекс сильно
+  теряет в MRR при тех настройках, которые хорошо выглядят на графике F1, и разрыв закрывают только высокие
+  ef или nprobe (см. F5).
+- Краткое руководство. Для небольшой коллекции или очень селективных фильтров используйте точный поиск.
+  Для большой коллекции со слабыми фильтрами используйте HNSW внутри процесса. Если фильтры встречаются часто,
+  а результаты должны быть верными, берите hnswlib для небольшого сервиса или Qdrant для общего сервиса.
+- Ограничения. Одна машина с общим CPU. Один прогон на точку (протокол предусматривал три повтора и медиану,
+  этого не сделали). Задержка измерялась по одному запросу за раз. Синтетические фильтры (случайная корзина и теги
+  категорий). Int8-векторы корпуса, где 79% продуктов из США. Более ранние локальные запуски на ноутбуке
+  с 3,4 ГБ показывают те же тенденции, например recall HNSW 0,451 для категориального фильтра 31,7% совпал на
+  обеих машинах, но результаты хранятся отдельно, потому что оборудование отличается.
 
-A note on earlier numbers. The first version of this README claimed that the Qdrant server keeps recall
-near 1.0 under every filter, based on a 5,000 vector Docker demo. That demo probably measured a plain scan,
-because Qdrant builds its HNSW index in the background and only above a size threshold, and the demo did
-not wait for it. The code now waits until the index is built and fails if most of the collection is not
-indexed. The synthetic results above and in `docs/benchmarks/index_benchmark_n5000_docker_qdrant.md` are
-kept as history only.
+Замечание о прежних числах. В первой версии этого README утверждалось, что сервер Qdrant сохраняет recall около
+1,0 при любых фильтрах. Это утверждение опиралось на демо в Docker с 5 000 векторов. Скорее всего, это демо
+измеряло простой перебор, потому что Qdrant строит HNSW-индекс в фоне и только выше порогового размера, а демо
+этого не дожидалось. Теперь код ждет завершения сборки индекса и завершается с ошибкой, если большая часть
+коллекции не проиндексирована. Синтетические результаты выше и в
+`docs/benchmarks/index_benchmark_n5000_docker_qdrant.md` сохранены только как история.
 
+## Рекомендательная система
 
-## The recommender
+Перенесена из BiteSmart Product Substitution Recommender (дипломный проект). Конвейер работает так.
 
-Ported from the BiteSmart Product Substitution Recommender (thesis project). The pipeline is
+1. Из ограничений пользователя строится фильтр для индекса (аллергены, следы аллергенов, веганская и другие
+   диеты, та же корневая категория, страна, абсолютные и относительные к исходному продукту пределы
+   по питательным веществам).
+2. Индекс ищет по вектору исходного продукта с этим фильтром.
+3. Каждый кандидат еще раз проверяется на соответствие ограничениям.
+4. Кандидаты оцениваются по сходству плюс разнообразию брендов и категорий, с пошаговым бонусом за разнообразие.
+5. Результаты реранжируются со штрафом за переход между категориями и штрафами за повтор бренда и категории.
+6. К результатам добавляются объяснения, и возвращаются первые N.
 
-1. Build an index filter from the user constraints (allergens, traces, vegan and other diets,
-   same root category, country, absolute and source-relative nutrient limits).
-2. Search the index with the source product vector and that filter.
-3. Verify every candidate against the constraints again.
-4. Score by similarity plus brand and category diversity, with an incremental diversity bonus.
-5. Rerank with the category transition penalty and per-brand and per-category penalties.
-6. Attach explanations and return the top N.
+Не перенесены загрузка данных в MongoDB и реранкер на CatBoost, потому что для них нужны полный дамп
+Open Food Facts и обученные артефакты. У синтетического каталога такая же схема.
 
-Not ported are the MongoDB ingestion and the CatBoost reranker, because they need the full Open
-Food Facts dump and trained artifacts. The synthetic catalog has the same schema.
+## Протокол оценки и состояние (реальные данные Open Food Facts)
 
-## Evaluation protocol and status (real Open Food Facts data)
+### Данные
 
-### Data
-
-| Source | What it gives |
+| Источник | Что дает |
 |---|---|
-| Substitution dataset from the thesis (pair files) | 12,254 distinct real products (2,924 sources and 9,608 alternatives) from five country pipelines (FR, DE, ES, US, IT). Original names, category hierarchy, allergens (52% of products), labels (53%), countries, nutrients, Nutri-Score and NOVA. About 53.6 thousand labelled pairs with graded labels bad, good, better, best. The pairs file in use has 30,589 unique pairs. |
-| Open Food Facts subset | 100,000 products streamed from the filtered core file on the local disk with `bitesmart build-subset` (seed 42). 10,443 of the 12,256 labelled products are included. Output is `data/real/off_100k.jsonl` and it is not committed. |
+| Датасет замен из диплома (файлы с парами) | 12 254 различных реальных продукта (2 924 исходных и 9 608 альтернатив) из конвейеров по пяти странам (FR, DE, ES, US, IT). Оригинальные названия, иерархия категорий, аллергены (у 52% продуктов), метки (у 53%), страны, питательные вещества, Nutri-Score и NOVA. Около 53.6 тысячи размеченных пар с градациями оценки bad, good, better, best. В используемом файле пар 30 589 уникальных пар. |
+| Выборка Open Food Facts | 100 000 продуктов, считанных потоком из отфильтрованного основного файла на локальном диске командой `bitesmart build-subset` (seed 42). Включено 10 443 из 12 256 размеченных продуктов. Результат лежит в `data/real/off_100k.jsonl` и не коммитится. |
 
-Composition of the 100K subset. It is 79% US, 18.5% France, 3.7% Germany, 2.1% Spain and 1.7% Italy
-(a product can carry several countries), so product names are mostly English. The core file holds 240,716
-products and is 85% US, so the subset was sampled from it alone. It has 5,955 distinct leaf categories.
-98.7% of products have a Nutri-Score, 97.9% a NOVA group, 93% all five nutrients and 70% allergens. It has no
-brand and no ingredient text, and only 1.9% carry a vegan label and 2.5% a vegetarian label. The stats files
-that came with the data are older than the data, so the counts here come from the data files themselves.
+Состав выборки из 100K. В ней 79% продуктов из США, 18,5% из Франции, 3,7% из Германии, 2,1% из Испании и 1,7%
+из Италии (у продукта может быть несколько стран), поэтому названия продуктов в основном английские. Основной
+файл содержит 240 716 продуктов, 85% из них из США, поэтому выборка составлена только из него. В ней 5 955
+различных листовых категорий. У 98,7% продуктов есть Nutri-Score, у 97,9% группа NOVA, у 93% все пять
+питательных веществ и у 70% аллергены. В ней нет ни бренда, ни текста состава, а веганская метка есть лишь
+у 1,9% продуктов, вегетарианская у 2,5%. Файлы статистики, которые шли вместе с данными, старше самих данных,
+поэтому приведенные здесь числа взяты из самих файлов данных.
 
-Known gaps. There is no brand, no ingredient text and no traces field. Vegan and vegetarian can only be read
-from label tags. An empty allergen list cannot tell "none" from "unknown". About 40% of products have no fibre
-value and 25% have no NOVA group. The clean files contain a few malformed rows, so they need tolerant parsing.
+Известные пробелы. Нет бренда, текста состава и поля со следами аллергенов. Веганский и вегетарианский статус
+можно прочитать только по тегам меток. Пустой список аллергенов не отличает "нет" от "неизвестно". Примерно
+у 40% продуктов нет значения клетчатки, а у 25% нет группы NOVA. В чистых файлах есть несколько поврежденных
+строк, поэтому для них нужен разбор, устойчивый к ошибкам.
 
-### Protocol that was run
+### Протокол, который был запущен
 
-- Dataset sizes 10K, 50K and 99K. The sets are nested prefixes of a shuffled corpus. The 1,000 held-out
-  queries are the last 1,000 rows and are never in the corpus.
-- Recall is measured against exact search with the same filter and counts ties as correct (see above).
-- Latency is one query at a time after a warm-up of three queries, reported as p50, p95 and p99. One run per point.
-- Grids. HNSW and hnswlib with M 16, 32, 64 and efSearch 16 to 256 (efConstruction 200). IVF with nlist 256,
-  1024, 4096 and nprobe 1, 4, 16, 64. Qdrant with m 16 and 32 and hnsw_ef 16 to 256.
-- Memory is the index structure size and the growth of a fresh process. Qdrant memory comes from the server
-  metrics.
-- Results are saved as CSV, JSON and Markdown, with the machine description next to them.
-- The run on Kaggle is described in [kaggle/README.md](kaggle/README.md).
+- Размеры набора данных 10K, 50K и 99K. Наборы это вложенные префиксы перемешанного корпуса. 1 000 контрольных запросов это последние 1 000 строк, и в корпус они никогда не входят.
+- Recall измеряется относительно точного поиска с тем же фильтром, и продукты с одинаковым сходством засчитываются как верные
+  (см. выше).
+- Задержка измеряется по одному запросу за раз после прогрева на трех запросах и приводится как p50, p95 и p99.
+  Один прогон на точку.
+- Сетки параметров. HNSW и hnswlib с M 16, 32, 64 и efSearch от 16 до 256 (efConstruction 200). IVF с nlist
+  256, 1024, 4096 и nprobe 1, 4, 16, 64. Qdrant с m 16 и 32 и hnsw_ef от 16 до 256.
+- Память это размер структуры индекса и рост нового процесса. Память Qdrant берется из метрик сервера.
+- Результаты сохраняются в CSV, JSON и Markdown, а рядом лежит описание машины.
+- Запуск на Kaggle описан в [kaggle/README.md](kaggle/README.md).
 
-### Status of the figures
+### Состояние графиков
 
-| Id | Figure or table | Status |
+| Id | График или таблица | Состояние |
 |---|---|---|
-| F1 | recall@10 against p50 latency, every index and every parameter | Done, see above |
-| F2 | latency, build time and size against dataset size (10K, 50K, 99K) | Done, see above |
-| F3 | latency and recall against filter selectivity, two filter families | Done, see above |
-| F4 | MRR and recall@K for the quality tasks | Done for the text variants with exact search, see below |
-| F5 | the same quality metrics with exact search and the approximate indexes side by side | Done, see below |
+| F1 | recall@10 в зависимости от задержки p50, каждый индекс и каждый параметр | Готово, см. выше |
+| F2 | задержка, время сборки и размер в зависимости от размера набора данных (10K, 50K, 99K) | Готово, см. выше |
+| F3 | задержка и recall в зависимости от селективности фильтра, два семейства фильтров | Готово, см. выше |
+| F4 | MRR и recall@K для задач качества | Готово для текстовых вариантов с точным поиском, см. ниже |
+| F5 | те же метрики качества с точным поиском и приближенными индексами рядом | Готово, см. ниже |
 
-### Quality tasks and results
+### Задачи качества и результаты
 
-Both tasks use exact search over the 10,443 labelled products, with the int8 model.
+Обе задачи используют точный поиск по 10 443 размеченным продуктам с моделью int8.
 
-- **Task A, find a product by a noisy name.** The query is a product name with typos or dropped words and
-  the right answers are the products with that same normalized name. Metrics are MRR@10 and hit@1, 5, 10.
-- **Task B, find acceptable substitutes.** For each source product the alternatives rated better or best are
-  relevant, using the graded labels from the thesis. Metrics are MRR@10, hit@K, recall@10 and nDCG@10.
-  The candidates were pre-selected by the thesis pipeline, so an unlabelled product is not proven
-  irrelevant, and the scores are conservative.
+- **Задача A, найти продукт по зашумленному названию.** Запрос это название продукта с опечатками или
+  пропущенными словами, а правильные ответы это продукты с тем же нормализованным названием. Метрики
+  MRR@10 и hit@1, 5, 10.
+- **Задача B, найти подходящие замены.** Для каждого исходного продукта релевантными считаются альтернативы
+  с оценкой better или best по градациям из диплома. Метрики MRR@10, hit@K, recall@10 и nDCG@10.
+  Кандидатов заранее отобрал конвейер диплома, поэтому неразмеченный продукт не обязательно нерелевантен,
+  и оценки получаются консервативными.
 
-Four text variants were compared. E1 is the name only. E2 adds the category tail. E3 uses the name, the
-category tail and the labels. E4 adds allergens, compact nutrients, Nutri-Score and NOVA.
+Сравнивались четыре текстовых варианта. E1 это только название. E2 добавляет хвост категории. E3 использует
+название, хвост категории и метки. E4 добавляет аллергены, питательные вещества в компактной записи, Nutri-Score и NOVA.
 
-| Variant | Tokens | A MRR@10 | A hit@1 | A hit@10 | B MRR@10 | B hit@10 | B recall@10 | B nDCG@10 |
+| Вариант | Токены | A MRR@10 | A hit@1 | A hit@10 | B MRR@10 | B hit@10 | B recall@10 | B nDCG@10 |
 |---|---|---|---|---|---|---|---|---|
 | E1 | 11.2 | 0.924 | 0.890 | 0.978 | 0.026 | 0.063 | 0.022 | 0.018 |
 | E2 | 33.7 | 0.761 | 0.678 | 0.917 | 0.037 | 0.073 | 0.026 | 0.027 |
 | E3 | 45.5 | 0.794 | 0.714 | 0.942 | 0.036 | 0.076 | 0.028 | 0.027 |
 | E4 | 69.1 | 0.811 | 0.737 | 0.946 | 0.030 | 0.065 | 0.021 | 0.020 |
 
-What this shows. For finding a product by name the plain name (E1) is clearly the best, because extra
-category text moves the vector away from the name. For finding substitutes the variants with category
-text are better (nDCG@10 0.027 against 0.018). E2 was chosen for the benchmark by a rule fixed before the
-run, the highest Task B nDCG@10 among E2 to E4, and E2 and E3 are almost tied. All Task B scores are very
-low. Names and categories alone cannot find the substitutes chosen by the thesis pipeline within the top 10,
-because those depend on nutrients and constraints that the text does not carry.
+Что это показывает. Для поиска продукта по названию заметно лучше всех простое название (E1), потому что
+дополнительный текст категории уводит вектор от названия. Для поиска замен лучше варианты с текстом
+категории (nDCG@10 0,027 против 0,018). Вариант E2 выбран для бенчмарка по правилу, зафиксированному до
+запуска, то есть по самому высокому nDCG@10 задачи B среди E2, E3 и E4, и E2 с E3 почти равны. Все оценки
+задачи B очень низкие. По одним названиям и категориям нельзя найти замены, выбранные конвейером диплома,
+в первой десятке, потому что те зависят от питательных веществ и ограничений, которых в тексте нет.
 
-Embedding speed with the int8 CPU model was about 160 to 210 texts per second for E1 and about 90 for E2
-(12 and 18 minutes for 100K products). Embedding the same text again gives a cosine near 0.996, because the
-result of the int8 model depends slightly on the batch padding.
+Скорость построения эмбеддингов с int8-моделью на CPU составила от 160 до 210 текстов в секунду для E1
+и около 90 для E2 (12 и 18 минут на 100K продуктов). Повторный эмбеддинг того же текста дает косинус около
+0,996, потому что результат int8-модели немного зависит от паддинга в батче.
 
-### Search quality with approximate indexes (F5)
+### Качество поиска с приближенными индексами (F5)
 
-The same two tasks, now over the whole 100K corpus (the 10,443 labelled products mixed with about
-89,000 unlabelled ones) and answered by each index. The queries are the same for every index and the
-metrics are computed from the result lists. The run was done on Kaggle, and the full table is in
+Те же две задачи, но теперь по всему корпусу из 100K (10 443 размеченных продукта вперемешку с примерно
+89 000 неразмеченных), и ответы дает каждый индекс. Запросы одинаковы для каждого индекса, а метрики считаются
+по спискам результатов. Запуск выполнен на Kaggle, а полная таблица лежит в
 [docs/benchmarks/kaggle_20261122/f5_quality](docs/benchmarks/kaggle_20261122/f5_quality).
 
-Task A, find a product from a noisy name (1,000 queries)
+Задача A, найти продукт по зашумленному названию (1 000 запросов)
 
-| Index | Setting | MRR@10 | hit@1 | hit@10 |
+| Индекс | Настройка | MRR@10 | hit@1 | hit@10 |
 |---|---|---|---|---|
 | NumPy exact | | 0.652 | 0.582 | 0.805 |
 | FAISS HNSW | M 16, ef 16 | 0.408 | 0.372 | 0.480 |
@@ -494,123 +501,130 @@ Task A, find a product from a noisy name (1,000 queries)
 | FAISS IVF | nlist 1024, nprobe 64 | 0.535 | 0.486 | 0.643 |
 | hnswlib | M 16, ef 16 | 0.367 | 0.331 | 0.433 |
 | hnswlib | M 16, ef 128 | 0.534 | 0.481 | 0.642 |
-| Qdrant server | M 16, ef 16 | 0.436 | 0.390 | 0.524 |
-| Qdrant server | M 16, ef 32 | 0.487 | 0.438 | 0.584 |
-| Qdrant server | M 16, ef 128 | 0.564 | 0.504 | 0.688 |
+| Сервер Qdrant | M 16, ef 16 | 0.436 | 0.390 | 0.524 |
+| Сервер Qdrant | M 16, ef 32 | 0.487 | 0.438 | 0.584 |
+| Сервер Qdrant | M 16, ef 128 | 0.564 | 0.504 | 0.688 |
 
-Task B, find acceptable substitutes (2,013 queries). Every index gives the same result as exact search.
-MRR@10 is 0.018 everywhere, hit@10 is 0.036 to 0.040, recall@10 is 0.013 to 0.014 and nDCG@10 is 0.012 to 0.013.
+Задача B, найти подходящие замены (2 013 запросов). Каждый индекс дает тот же результат, что и точный поиск.
+MRR@10 везде равен 0,018, hit@10 составляет от 0,036 до 0,040, recall@10 от 0,013 до 0,014, а nDCG@10 от 0,012
+до 0,013.
 
-What this shows.
+Что это показывает.
 
-- Approximate indexes lose a lot of quality on Task A. At the settings that gave recall 0.97 in figure F1
-  (HNSW ef 32) the MRR@10 is 0.461 against 0.652 for exact search. Even at ef 128 it is 0.538.
-- The reason is the type of query. In figure F1 the queries were products from the same collection, so they
-  sit where the index has structure. A noisy name with a typo is embedded with the `query:` prefix and lies
-  away from the product vectors, so the graph walk or the list choice misses neighbours that exact search finds.
-  A local check on the same vectors with FAISS HNSW (M 16) shows it. Recall against exact search for product
-  queries is 0.976 at ef 16 and 0.997 at ef 128, and for the noisy name queries it is 0.668 at ef 16, 0.919 at
-  ef 128 and 0.975 at ef 512. So a recall number measured with in-collection queries is too optimistic for
-  user queries, and a larger ef or nprobe is needed for them.
-- The three graph indexes are close at the same effort, and Qdrant is a little better at the same ef
-  setting (0.436 against 0.408 for FAISS HNSW at ef 16). The ef values of different libraries are not the
-  same quantity, so this is not a ranking of the libraries.
-- Task B does not change with the index. It uses a product from the collection as the query, which is the easy
-  case for the index, and the scores are low for exact search too, so there is little left to lose.
-- The corpus size matters for the exact result. With exact search Task A has MRR@10 0.652 over 100K products
-  against 0.761 over the 10,443 labelled products, because there are more similar names. Task B has nDCG@10
-  0.012 against 0.027.
-- Exact search is not unique when products share a vector (2.2% of the products do), so differences of about
-  0.01 between indexes are noise.
+- На задаче A приближенные индексы сильно теряют в качестве. При настройках, которые на графике F1 дали
+  recall 0,97 (HNSW ef 32), MRR@10 равен 0,461 против 0,652 у точного поиска. Даже при ef 128 он равен 0,538.
+- Причина в типе запроса. На графике F1 запросами были продукты из той же коллекции, поэтому они лежат там,
+  где у индекса есть структура. Зашумленное название с опечаткой получает эмбеддинг с префиксом `query:` и
+  лежит далеко от векторов продуктов, поэтому обход графа или выбор списка пропускает соседей, которых находит
+  точный поиск. Это показывает локальная проверка на тех же векторах с FAISS HNSW (M 16). Recall относительно
+  точного поиска для запросов-продуктов равен 0,976 при ef 16 и 0,997 при ef 128, а для запросов с зашумленными
+  названиями он равен 0,668 при ef 16, 0,919 при ef 128 и 0,975 при ef 512. Поэтому число recall, измеренное
+  на запросах из самой коллекции, слишком оптимистично для запросов пользователей, и для них нужны большие
+  ef или nprobe.
+- Три графовых индекса близки при одинаковых настройках поиска, а Qdrant при том же значении ef чуть лучше (0,436 против
+  0,408 у FAISS HNSW при ef 16). Значения ef в разных библиотеках это не одна и та же величина, поэтому это
+  не рейтинг библиотек.
+- Задача B не меняется в зависимости от индекса. В ней запросом служит продукт из коллекции, а это простой случай
+  для индекса, и оценки низкие даже у точного поиска, поэтому терять почти нечего.
+- Размер корпуса влияет на точный результат. У точного поиска MRR@10 задачи A равен 0,652 на 100K продуктов
+  против 0,761 на 10 443 размеченных продуктах, потому что похожих названий больше. nDCG@10 задачи B равен
+  0,012 против 0,027.
+- Точный поиск неоднозначен, когда у продуктов общий вектор (таких 2,2% продуктов), поэтому различия около 0,01
+  между индексами это шум.
 
-### Still to do
+### Что осталось сделать
 
-- Repeat each latency point three times and report the median.
+- Повторить каждую точку задержки три раза и привести медиану.
 
 
-## Quality, tests and CI
+## Качество, тесты и CI
 
-- About 250 tests, about 95% coverage (gate at 70%). Fixtures, parametrization over backends and filters,
-  mocks for the ONNX runtime, the Qdrant server and MLflow, and a test with the official `openai` SDK.
-- Four tests marked `@pytest.mark.slow` call the real int8 model (download of about 120 MB, skipped when
-  offline). They are skipped by default and run with `uv run pytest -m slow --no-cov`.
-- `ruff` for lint and format, `mypy --strict`, `pre-commit` with both.
-- GitHub Actions in `.github/workflows`.
-  - `ci.yml` runs lint, types, tests on Python 3.11 and 3.12, builds the Docker image and smoke tests it.
-  - `docker-publish.yml` pushes the image to Docker Hub only after CI passed on `main`, with both model
-    files (fp32 and int8) baked in. It needs the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
-- `pre-commit` runs ruff and mypy from the project environment, so the versions match `uv.lock` and CI.
+- Около 250 тестов, покрытие около 95% (порог 70%). Фикстуры, параметризация по бэкендам и фильтрам,
+  моки для ONNX Runtime, сервера Qdrant и MLflow, а также тест с официальным SDK `openai`.
+- Четыре теста с пометкой `@pytest.mark.slow` вызывают настоящую int8-модель (загрузка около 120 МБ, при
+  отсутствии сети пропускаются). По умолчанию они пропускаются, а запускаются командой
+  `uv run pytest -m slow --no-cov`.
+- `ruff` для линтинга и форматирования, `mypy --strict` и `pre-commit` с обоими.
+- GitHub Actions в `.github/workflows`.
+  - `ci.yml` запускает линтер, проверку типов и тесты на Python 3.11 и 3.12, собирает Docker-образ и проверяет
+    его дымовым тестом.
+  - `docker-publish.yml` отправляет образ на Docker Hub только после того, как CI прошел на `main`, причем оба
+    файла модели (fp32 и int8) вшиты в образ. Для этого нужны секреты репозитория `DOCKERHUB_USERNAME` и
+    `DOCKERHUB_TOKEN`.
+- `pre-commit` запускает ruff и mypy из окружения проекта, поэтому версии совпадают с `uv.lock` и CI.
 
-## Known limitations
+## Известные ограничения
 
-- The first start needs network access to download the model, unless the image was built with
-  `--build-arg PRELOAD_MODEL=true` (the published image is). The fp32 ONNX file is 470 MB and needs about
-  1 GB of free RAM to load, so compose uses the int8 file (120 MB, slightly lower accuracy) by default.
-- Embedded Qdrant (`:memory:`) is exact brute force. Only the Qdrant server is a fair HNSW comparison.
-- The demo catalog served by the API and compose is synthetic. The index benchmark and the text
-  comparison use real Open Food Facts products, a 100K subset that is 79% US and has no brand or ingredients.
-- The benchmark was run once per point on a shared Kaggle CPU, with one query at a time. It shows relative
-  behaviour, not production capacity. Qdrant is measured over HTTP, so its latency is not comparable with
-  the in-process libraries.
-- The vectors come from the int8 model. Embedding the same text again gives a cosine near 0.996 because the
-  result depends slightly on the batch padding.
-- Task B scores (finding the thesis substitutes from names and categories) are very low for every text variant.
-- `POST /index/add` rebuilds the whole index (O(n)), which is fine for a demo catalog but not for production.
-- The Streamlit page needs the `ui` extra. The page file itself is not covered by tests, its HTTP client and
-  the benchmark data preparation are.
-- The coverage number leaves out `cli.py`, `bench/plots.py` and `ui/streamlit_app.py` (thin wrappers that
-  are checked by hand and by the CLI tests).
-- With the `openai` backend the token usage in responses is an estimate (about 4 characters per token),
-  because the remote server's tokenizer is not known. The `passage: ` prefix of the catalog texts is
-  fixed in code, so a model that needs another prefix needs a re-embedded catalog.
-- The service and the demo reach the model only through the HTTP API (compose does this with the `embeddings`
-  service). Run alone, the service defaults to the in-process ONNX backend. The offline commands that build the
-  benchmark data (`embed-subset`, `bench-embed`, `text-ablation`, `embed-trial`, `build-quality-task`,
-  `embed`, `recommend`) load the same ONNX model in process on purpose, because they embed 100K texts in
-  shards and must run on Kaggle without a server.
-- Benchmark caveats. IVF with nlist 4096 is slightly under-trained on 99K points (FAISS warns), and the F2
-  IVF point keeps nlist 1024 at 10K, so its recall there is lower. The hnswlib filtered search calls a Python
-  function for every visited node, so part of its filtered latency is Python overhead. The hnswlib memory is
-  an estimate from its formula, while FAISS memory is the serialized index size.
-- No token-id inputs, no `dimensions` other than 384, and no request authentication beyond an
-  optional static bearer key. The web app does not send that key, so it works only when no key is set.
-- `POST /index/add` with the Qdrant backend recreates the collection, so searches during that rebuild can
-  fail. With the in-process indexes a new index is built beside the old one and swapped in at the end.
-- hnswlib has no wheels, so it is built from source (the Docker image does this). It is an optional extra.
-- The `/v1/recommend` quality is judged by constraint safety tests, not by relevance labels.
+- При первом запуске нужен доступ к сети, чтобы скачать модель, если только образ не собран с
+  `--build-arg PRELOAD_MODEL=true` (готовый образ собран так). ONNX-файл fp32 весит 470 МБ и при загрузке
+  требует около 1 ГБ свободной памяти, поэтому compose по умолчанию берет файл int8 (120 МБ, точность
+  немного ниже).
+- Встроенный Qdrant (`:memory:`) это точный перебор. Честным сравнением по HNSW является только сервер Qdrant.
+- Демо-каталог, который отдают API и compose, синтетический. Бенчмарк индексов и сравнение текстов используют
+  реальные продукты Open Food Facts, выборку из 100K, где 79% продуктов из США и нет брендов и составов.
+- Бенчмарк запускался по одному разу на точку на общем CPU Kaggle, по одному запросу за раз. Он показывает
+  относительное поведение, а не реальную пропускную способность в продакшене. Qdrant измеряется по HTTP, поэтому его задержку
+  нельзя сравнивать с библиотеками внутри процесса.
+- Векторы получены из int8-модели. Повторный эмбеддинг того же текста дает косинус около 0,996, потому что
+  результат немного зависит от паддинга в батче.
+- Оценки задачи B (поиск замен из диплома по названиям и категориям) очень низкие для каждого текстового варианта.
+- `POST /index/add` перестраивает весь индекс (O(n)). Для демо-каталога это нормально, для продакшена нет.
+- Для страницы Streamlit нужен extra `ui`. Сам файл страницы тестами не покрыт, а ее HTTP-клиент и подготовка
+  данных бенчмарка покрыты.
+- В расчет покрытия не входят `cli.py`, `bench/plots.py` и `ui/streamlit_app.py` (тонкие обертки, которые
+  проверяются вручную и тестами CLI).
+- При бэкенде `openai` расход токенов в ответах это оценка (около 4 символов на токен), потому что токенизатор
+  удаленного сервера неизвестен. Префикс `passage: ` у текстов каталога зашит в код, поэтому модели с другим
+  префиксом нужен заново построенный каталог эмбеддингов.
+- Сервис и демо обращаются к модели только через HTTP API (compose делает это с помощью сервиса `embeddings`).
+  Если запускать сервис отдельно, по умолчанию используется бэкенд ONNX внутри процесса. Автономные команды,
+  которые готовят данные для бенчмарка (`embed-subset`, `bench-embed`, `text-ablation`, `embed-trial`,
+  `build-quality-task`, `embed`, `recommend`), загружают ту же ONNX-модель внутри процесса намеренно, потому что
+  они строят эмбеддинги для 100K текстов по шардам и должны работать на Kaggle без сервера.
+- Оговорки по бенчмарку. IVF с nlist 4096 немного недообучен на 99K точек (FAISS предупреждает об этом), а точка
+  IVF на графике F2 оставляет nlist 1024 при 10K, поэтому ее recall там ниже. Фильтрованный поиск hnswlib вызывает
+  функцию Python для каждого посещенного узла, поэтому часть его задержки с фильтрами это накладные расходы Python.
+  Память hnswlib это оценка по ее формуле, а память FAISS это размер сериализованного индекса.
+- Не поддерживаются ввод в виде id токенов и значения `dimensions`, кроме 384, а аутентификация запросов ограничена необязательным статическим bearer-ключом. Веб-приложение этот ключ не отправляет, поэтому оно работает, только когда ключ не задан.
+- `POST /index/add` с бэкендом Qdrant заново создает коллекцию, поэтому поиск во время перестройки может
+  завершаться ошибкой. С индексами внутри процесса новый индекс строится рядом со старым и подменяет его в конце.
+- У hnswlib нет готовых wheel-пакетов, поэтому он собирается из исходников (Docker-образ делает это сам).
+  Это необязательный extra.
+- Качество `/v1/recommend` оценивается тестами безопасности ограничений, а не метками релевантности.
 
-## Layout
+## Структура проекта
 
 ```text
 src/bitesmart_recsys/
-  api/         FastAPI app and OpenAI-compatible schemas
-  embedding/   ONNX embedder, hash test double, dynamic batcher
-  indexes/     VectorIndex interface, neutral filters, five backends
-  recsys/      constraints, scoring, rerank, explanations, synthetic catalog
-  bench/       dataset, runner, reports, Parquet and MLflow export, plots, embedding load test
-  ui/          Streamlit page, its HTTP client and the benchmark tab data
-  api/static/  the web app served at /
-  cli.py       typer CLI
-tests/         pytest suite
-docs/          architecture and benchmark results
-configs/       recommendation settings
+  api/         приложение FastAPI и схемы, совместимые с OpenAI
+  embedding/   ONNX-эмбеддер, тестовая заглушка hash, динамический батчер
+  indexes/     интерфейс VectorIndex, нейтральные фильтры, пять бэкендов
+  recsys/      ограничения, оценка, реранжирование, объяснения, синтетический каталог
+  bench/       датасет, запуск, отчеты, экспорт в Parquet и MLflow, графики, нагрузочный тест эмбеддингов
+  ui/          страница Streamlit, ее HTTP-клиент и данные вкладки бенчмарков
+  api/static/  веб-приложение, которое отдается по адресу /
+  cli.py       CLI на typer
+tests/         набор тестов pytest
+docs/          архитектура и результаты бенчмарков
+configs/       настройки рекомендаций
 ```
 
-## Docker image
+## Docker-образ
 
-The published image is public on Docker Hub as `seminaleksandr/bitesmart-recsys:latest`. It is built
-by GitHub Actions after CI passes on `main`, and each build is also tagged `sha-<commit>`. Both model
-files are baked in, so it starts without network access.
+Готовый образ открыт на Docker Hub под именем `seminaleksandr/bitesmart-recsys:latest`. Его собирает
+GitHub Actions после успешного CI на `main`, и каждая сборка дополнительно получает тег `sha-<commit>`.
+Оба файла модели вшиты в образ, поэтому он стартует без доступа к сети.
 
 ```bash
 docker pull seminaleksandr/bitesmart-recsys:latest
 ```
 
-To run only the API (synthetic catalog, FAISS HNSW index, the int8 model that is the image default) without compose, use
+Чтобы запустить только API без compose (синтетический каталог, индекс FAISS HNSW, модель int8, которая
+используется в образе по умолчанию), выполните
 
 ```bash
 docker run --rm -p 8000:8000 seminaleksandr/bitesmart-recsys:latest
 ```
 
-Then open `http://localhost:8000/` for the web app, or call `/v1/embeddings` as shown above.
-
+После этого откройте `http://localhost:8000/`, чтобы увидеть веб-приложение, или вызовите `/v1/embeddings`,
+как показано выше.

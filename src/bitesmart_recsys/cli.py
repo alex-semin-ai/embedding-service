@@ -24,6 +24,17 @@ CatalogOpt = Annotated[Path, typer.Option(help="Catalog JSONL file")]
 ForceOpt = Annotated[bool, typer.Option("--force", help="Replace existing output files")]
 
 
+def _make_embedder(settings: Settings):  # type: ignore[no-untyped-def]
+    """Create the embedder. A missing setting gives a short message, not a traceback."""
+    from bitesmart_recsys.embedding import EmbedderConfigError, create_embedder
+
+    try:
+        return create_embedder(settings)
+    except EmbedderConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from exc
+
+
 def _settings(**overrides: object) -> Settings:
     base = Settings()
     configure_logging(base.log_level)
@@ -39,7 +50,7 @@ def serve(
         str | None, typer.Option(help="Saved vectors.npy for the catalog, skips embedding")
     ] = None,
     index: Annotated[str | None, typer.Option(help="Index backend for /v1/search")] = None,
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
 ) -> None:
     """Run the OpenAI-compatible embeddings server (plus /v1/search and /v1/recommend)."""
     import uvicorn
@@ -77,13 +88,13 @@ def generate_catalog(
 @app.command()
 def embed(
     text: list[str],
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
 ) -> None:
     """Embed texts locally and print the first values and pairwise cosine similarities."""
-    from bitesmart_recsys.embedding import create_embedder, with_prefix
+    from bitesmart_recsys.embedding import with_prefix
 
     settings = _settings(embedder_backend=embedder)
-    model = create_embedder(settings)
+    model = _make_embedder(settings)
     vectors = model.embed([with_prefix(t, settings.default_prefix) for t in text])
     typer.echo(f"model={model.model_name} dim={model.dim}")
     for t, v in zip(text, vectors, strict=True):
@@ -142,17 +153,16 @@ def bench(
 
 @app.command("bench-embed")
 def bench_embed(
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
     concurrency: int = 32,
     requests: int = 256,
 ) -> None:
     """Throughput with and without dynamic batching under concurrent single-text requests."""
     from bitesmart_recsys.bench.embed_load import compare_batching
-    from bitesmart_recsys.embedding import create_embedder
     from bitesmart_recsys.recsys import generate_products
 
     settings = _settings(embedder_backend=embedder)
-    model = create_embedder(settings)
+    model = _make_embedder(settings)
     texts = ["query: " + p.product_name for p in generate_products(64)]
     rows = asyncio.run(compare_batching(model, texts, concurrency, requests))
     typer.echo("| max_batch | max_wait_ms | req/s | p50 ms | p95 ms | mean batch |")
@@ -173,10 +183,9 @@ def recommend(
     vegan: bool = False,
     forbid_allergen: Annotated[list[str] | None, typer.Option()] = None,
     same_category: bool = False,
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
 ) -> None:
     """Recommend substitutes for one product, fully in process."""
-    from bitesmart_recsys.embedding import create_embedder
     from bitesmart_recsys.indexes import create_index
     from bitesmart_recsys.recsys import (
         Catalog,
@@ -186,7 +195,7 @@ def recommend(
     )
 
     settings = _settings(embedder_backend=embedder)
-    cat = Catalog.from_products(read_products(catalog), create_embedder(settings))
+    cat = Catalog.from_products(read_products(catalog), _make_embedder(settings))
     rec = Recommender.build(cat, create_index(backend))
     cfg = RecommendationConfig()
     hard = cfg.candidate_search.hard_constraints
@@ -243,10 +252,8 @@ def _free_paths(paths: list[Path], force: bool) -> None:
 
 
 def _embedder_for(onnx_file: str | None, max_tokens: int, backend: str | None = None):  # type: ignore[no-untyped-def]
-    from bitesmart_recsys.embedding import create_embedder
-
     settings = _settings(onnx_file=onnx_file, max_input_tokens=max_tokens, embedder_backend=backend)
-    return create_embedder(settings)
+    return _make_embedder(settings)
 
 
 @app.command("build-pairs")
@@ -270,7 +277,7 @@ def embed_trial_cmd(
     n: int = 1000,
     onnx_file: str | None = None,
     max_tokens: int = 128,
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
 ) -> None:
     """Time the embedding of n products. Nothing is written."""
     import itertools
@@ -303,7 +310,7 @@ def text_ablation_cmd(
     queries: int = 1000,
     onnx_file: str | None = None,
     max_tokens: int = 128,
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
 ) -> None:
     """Compare text variants on the labelled products (Task A noisy names, Task B substitutes)."""
     from datetime import datetime
@@ -349,10 +356,11 @@ def embed_subset_cmd(
     shard_size: int = 5000,
     onnx_file: str | None = None,
     max_tokens: int = 128,
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
 ) -> None:
     """Embed the whole subset in resumable shards, then merge them into vectors.npy."""
     from bitesmart_recsys.data.text_variants import build_text
+    from bitesmart_recsys.embedding.probe import probe_path, write_probe
     from bitesmart_recsys.embedding.shards import embed_to_shards, merge_shards
     from bitesmart_recsys.recsys import read_products
 
@@ -385,7 +393,57 @@ def embed_subset_cmd(
     merged = merge_shards(target)
     if not ids_path.exists():
         ids_path.write_text(json.dumps(ids), encoding="utf-8")
+    if not probe_path(merged).exists():  # lets the server verify the model at start
+        write_probe(merged, model)
     typer.echo(f"{computed} shards computed now, merged file {merged}")
+
+
+@app.command("stamp-vectors")
+def stamp_vectors_cmd(
+    vectors: Annotated[Path, typer.Option(help="vectors.npy made earlier by embed-subset")],
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    onnx_file: str | None = None,
+    max_tokens: int = 128,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
+    samples: int = 8,
+) -> None:
+    """Add probe.json to saved vectors without embedding the catalog again.
+
+    A few rows are embedded again, and the probe is written only if they match the saved
+    vectors. So the stamp proves that the configured model made these vectors.
+    """
+    import numpy as np
+
+    from bitesmart_recsys.data.text_variants import build_text
+    from bitesmart_recsys.embedding.base import l2_normalize
+    from bitesmart_recsys.embedding.probe import MIN_COSINE, mean_cosine, probe_path, write_probe
+    from bitesmart_recsys.recsys import read_products
+
+    target = probe_path(vectors)
+    _free_paths([target], force=False)
+    meta = json.loads(vectors.with_name("meta.json").read_text(encoding="utf-8"))
+    saved = np.load(vectors, mmap_mode="r")
+    products = read_products(subset)
+    if len(products) != len(saved):
+        typer.echo(
+            f"{subset} has {len(products)} products, the vectors have {len(saved)}", err=True
+        )
+        raise typer.Exit(code=1)
+    rows = np.linspace(0, len(saved) - 1, num=min(samples, len(saved)), dtype=int)
+    texts = ["passage: " + build_text(products[i].to_payload(), meta["variant"]) for i in rows]
+    del products
+    model = _embedder_for(onnx_file, max_tokens, embedder)
+    cosine = mean_cosine(
+        l2_normalize(np.asarray(saved[rows], dtype=np.float32)), model.embed(texts)
+    )
+    typer.echo(f"mean cosine of {len(rows)} sample rows against the saved vectors is {cosine:.4f}")
+    if cosine < MIN_COSINE:
+        typer.echo(
+            f"These vectors were not made by this model (needs {MIN_COSINE}), no probe written.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    typer.echo(f"wrote {write_probe(vectors, model)}")
 
 
 @app.command("real-bench")
@@ -441,7 +499,7 @@ def build_quality_task_cmd(
     queries: int = 1000,
     onnx_file: str | None = None,
     max_tokens: int = 128,
-    embedder: Annotated[str | None, typer.Option(help="onnx or hash")] = None,
+    embedder: Annotated[str | None, typer.Option(help="onnx, openai or hash")] = None,
 ) -> None:
     """Build the quality tasks over the whole subset and save them with their query vectors."""
     from datetime import datetime

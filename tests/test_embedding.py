@@ -148,7 +148,7 @@ def test_onnx_embedder_pools_and_normalises(tmp_path: Path) -> None:
         patch("onnxruntime.InferenceSession", return_value=session),
         patch("tokenizers.Tokenizer.from_file", return_value=tok),
     ):
-        model = OnnxEmbedder(model_dir=tmp_path, max_tokens=8)
+        model = OnnxEmbedder("test-model", "model.onnx", model_dir=tmp_path, max_tokens=8)
         out = model.embed(["a", "b"])
         assert model.embed([]).shape == (0, 2)
         assert model.count_tokens(["a", "b"]) == 5

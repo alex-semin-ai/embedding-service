@@ -17,8 +17,8 @@ class OnnxEmbedder:
 
     def __init__(
         self,
-        model_name: str = "intfloat/multilingual-e5-small",
-        onnx_file: str = "onnx/model.onnx",
+        model_name: str,
+        onnx_file: str,
         max_tokens: int = 256,
         model_dir: str | Path | None = None,
         intra_op_threads: int | None = None,

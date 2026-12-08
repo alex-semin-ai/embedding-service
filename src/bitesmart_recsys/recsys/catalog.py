@@ -68,12 +68,17 @@ class Catalog:
 
 
 def load_saved_catalog(
-    products: list[Product], vectors_path: str | Path, expected_dim: int | None = None
+    products: list[Product],
+    vectors_path: str | Path,
+    expected_dim: int | None = None,
+    embedder: Embedder | None = None,
 ) -> Catalog:
     """Catalog from vectors computed earlier (for example by `embed-subset`).
 
     Row i of the vectors must belong to products[i]. A sibling `ids.json` is used to check
     that, and a mismatch is an error, because wrong vectors would give wrong neighbours silently.
+    With an `embedder`, a sibling `probe.json` also proves that the vectors come from the model
+    that is configured now, so switching the model server cannot silently ruin the search.
     """
     path = Path(vectors_path)
     vectors = np.load(path)
@@ -90,6 +95,10 @@ def load_saved_catalog(
             )
     else:
         logger.warning("no ids.json next to the vectors, row order is not verified")
+    if embedder is not None:
+        from bitesmart_recsys.embedding.probe import check_probe
+
+        check_probe(path, embedder)
     return Catalog(products, np.ascontiguousarray(vectors, dtype=np.float32))
 
 

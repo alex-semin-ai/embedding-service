@@ -37,13 +37,17 @@ COPY --from=builder /app/src /app/src
 COPY data/catalog.jsonl ./data/catalog.jsonl
 COPY configs ./configs
 
+# The model id and file are settings, not code. These are the defaults of this image.
+# Override them at run time, or use BITESMART_EMBEDDER_BACKEND=openai to call another server.
 ENV PATH="/app/.venv/bin:$PATH" \
     HF_HOME=/models \
     PYTHONUNBUFFERED=1 \
-    BITESMART_CATALOG_PATH=/app/data/catalog.jsonl
+    BITESMART_CATALOG_PATH=/app/data/catalog.jsonl \
+    BITESMART_MODEL_NAME=intfloat/multilingual-e5-small \
+    BITESMART_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx
 
 RUN if [ "$PRELOAD_MODEL" = "true" ]; then \
-      python -c "from huggingface_hub import hf_hub_download as d; [d('intfloat/multilingual-e5-small', f) for f in ('onnx/model.onnx', 'onnx/model_qint8_avx512_vnni.onnx', 'onnx/tokenizer.json')]" \
+      python -c "import os; from huggingface_hub import hf_hub_download as d; [d(os.environ['BITESMART_MODEL_NAME'], f) for f in ('onnx/model.onnx', 'onnx/model_qint8_avx512_vnni.onnx', 'onnx/tokenizer.json')]" \
       && chown -R app /models; \
     fi
 

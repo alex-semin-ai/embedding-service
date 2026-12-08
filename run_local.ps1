@@ -1,8 +1,9 @@
 # Starts the service on this computer without Docker and opens the web page.
-# Usage from the repository root:  powershell -File .un_local.ps1
+# Usage from the repository root:  powershell -File .\run_local.ps1
 # Default is the real 100,000 product Open Food Facts subset with the saved vectors.
-# For the small synthetic catalog (2,000 products, embedded at start) use:  .un_local.ps1 -Small
+# For the small synthetic catalog (2,000 products, embedded at start) use:  .\run_local.ps1 -Small
 param([switch]$Small)
+$env:BITESMART_MODEL_NAME = "intfloat/multilingual-e5-small"
 $env:BITESMART_ONNX_FILE = "onnx/model_qint8_avx512_vnni.onnx"   # the model that made the saved vectors
 $port = 8000
 if ($Small) {

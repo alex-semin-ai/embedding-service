@@ -1,5 +1,12 @@
 name: bitesmart-recsys
 
+# Two roles from one image.
+#   embeddings  the model server. It only embeds, like vLLM or llama.cpp would.
+#   api         the application. It reaches the model only over HTTP (OpenAI-compatible
+#               /v1/embeddings). Point BITESMART_EMBEDDINGS_URL at vLLM, llama.cpp or a cloud API
+#               to swap the model server. No code changes.
+# The model id comes from BITESMART_MODEL_NAME, the server address from BITESMART_EMBEDDINGS_URL.
+
 services:
   qdrant:
     image: qdrant/qdrant:v1.12.4
@@ -11,26 +18,42 @@ services:
       timeout: 3s
       retries: 20
 
+  embeddings:
+    build: .
+    image: ${DOCKERHUB_USERNAME:-seminaleksandr}/bitesmart-recsys:latest
+    environment:
+      BITESMART_EMBEDDER_BACKEND: onnx
+      BITESMART_MODEL_NAME: ${BITESMART_MODEL_NAME:-intfloat/multilingual-e5-small}
+      # int8 model (120 MB). It matches the benchmark vectors and loads fast on small machines.
+      # Use onnx/model.onnx for the fp32 model (470 MB, needs more RAM).
+      BITESMART_ONNX_FILE: ${BITESMART_ONNX_FILE:-onnx/model_qint8_avx512_vnni.onnx}
+      BITESMART_CATALOG_PATH: ""  # model only, no catalog and no index
+      BITESMART_MAX_BATCH_SIZE: "32"
+      BITESMART_MAX_WAIT_MS: "10"
+    volumes:
+      - hf_cache:/models  # the model is downloaded once and then reused
+
   api:
     build: .
     image: ${DOCKERHUB_USERNAME:-seminaleksandr}/bitesmart-recsys:latest
     ports:
       - "8000:8000"
     environment:
+      BITESMART_EMBEDDER_BACKEND: openai
+      BITESMART_EMBEDDINGS_URL: ${BITESMART_EMBEDDINGS_URL:-http://embeddings:8000/v1}
+      BITESMART_EMBEDDINGS_API_KEY: ${BITESMART_EMBEDDINGS_API_KEY:-}
+      BITESMART_MODEL_NAME: ${BITESMART_MODEL_NAME:-intfloat/multilingual-e5-small}
       BITESMART_INDEX_BACKEND: qdrant
       BITESMART_QDRANT_URL: http://qdrant:6333
       BITESMART_MAX_BATCH_SIZE: "32"
       BITESMART_MAX_WAIT_MS: "10"
-      # int8 model (120 MB). It matches the benchmark vectors and loads fast on small machines.
-      # Remove this line to use the fp32 model (470 MB, needs more RAM).
-      BITESMART_ONNX_FILE: ${BITESMART_ONNX_FILE:-onnx/model_qint8_avx512_vnni.onnx}
-    volumes:
-      - hf_cache:/models  # the model is downloaded once and then reused
     depends_on:
       qdrant:
         condition: service_healthy
+      embeddings:
+        condition: service_healthy
 
-  # One command demo, see the README. Both services use the same image, pulled from Docker Hub
+  # One command demo, see the README. All services use the same image, pulled from Docker Hub
   # (docker compose --profile demo pull) or built here (up --build).
   demo:
     build: .
@@ -39,7 +62,7 @@ services:
     command: ["bitesmart", "demo"]
     environment:
       BITESMART_API_URL: http://api:8000  # the server address comes from the environment
-      BITESMART_DEMO_MODEL: intfloat/multilingual-e5-small  # and so does the model id
+      BITESMART_DEMO_MODEL: ${BITESMART_MODEL_NAME:-intfloat/multilingual-e5-small}  # and so does the model id
       BITESMART_QDRANT_URL: http://qdrant:6333
     depends_on:
       api:

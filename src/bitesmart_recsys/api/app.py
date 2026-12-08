@@ -100,7 +100,7 @@ def _build_recommender(settings: Settings, embedder: Embedder) -> Recommender | 
         return None
     products = read_products(settings.catalog_path)
     if settings.vectors_path:
-        catalog = load_saved_catalog(products, settings.vectors_path, embedder.dim)
+        catalog = load_saved_catalog(products, settings.vectors_path, embedder.dim, embedder)
     else:
         catalog = Catalog.from_products(products, embedder)
     if settings.index_backend == "qdrant":
@@ -281,7 +281,7 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
     async def run_search(req: SearchRequest) -> SearchResponse:
         st = state()
         rec = need_recommender()
-        vector = (await st.batcher.submit([with_prefix(req.query, "query: ")]))[0]
+        vector = (await st.batcher.submit([with_prefix(req.query, st.settings.default_prefix)]))[0]
         config = RecommendationConfig()
         config.candidate_search.hard_constraints = req.constraints
         config.candidate_search.limit = max(req.k, config.candidate_search.limit)

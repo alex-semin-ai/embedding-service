@@ -75,7 +75,7 @@ recall@K, nDCG) for exact search, FAISS HNSW and IVF, hnswlib and Qdrant over th
    and their vectors, so Kaggle does not need the model.
 
    ```bash
-   uv run bitesmart build-quality-task --out-dir bench_out/quality_tasks_NEW --onnx-file onnx/model_qint8_avx512_vnni.onnx
+   BITESMART_MODEL_NAME=intfloat/multilingual-e5-small uv run bitesmart build-quality-task --out-dir bench_out/quality_tasks_NEW --onnx-file onnx/model_qint8_avx512_vnni.onnx
    ```
 
 2. Build a bundle that carries them.

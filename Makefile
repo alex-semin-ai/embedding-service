@@ -18,6 +18,10 @@ type:
 test:
 	uv run pytest
 
+# the model is a setting, these are the defaults for the make targets
+export BITESMART_MODEL_NAME ?= intfloat/multilingual-e5-small
+export BITESMART_ONNX_FILE ?= onnx/model_qint8_avx512_vnni.onnx
+
 check: lint type test
 
 serve:

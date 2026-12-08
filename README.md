@@ -154,8 +154,32 @@ before doing any work if their output files exist, and replace them only with `-
 `embed-subset` resumes its own shard folder and stops if that folder holds the ids of another subset.
 The other commands that write files always use a new path.
 
-Settings come from `BITESMART_*` environment variables, see `src/bitesmart_recsys/settings.py`.
-Use `BITESMART_EMBEDDER_BACKEND=hash` for an offline deterministic embedder (used by tests and CI).
+Settings come from `BITESMART_*` environment variables (or a `.env` file, see `.env.example`).
+The application never has the model id or the server address in its code. They are settings.
+
+| Variable | Meaning |
+| --- | --- |
+| `BITESMART_EMBEDDER_BACKEND` | `onnx` (model runs in this process), `openai` (model runs on a server reached over HTTP) or `hash` (offline test double) |
+| `BITESMART_MODEL_NAME` | Model id. Required for `onnx` and `openai`. It is sent as `model` in the request |
+| `BITESMART_ONNX_FILE` | ONNX file inside the model repository (only for `onnx`) |
+| `BITESMART_EMBEDDINGS_URL` | Base URL of an OpenAI-compatible server, for example `http://embeddings:8000/v1` (only for `openai`) |
+| `BITESMART_EMBEDDINGS_API_KEY` | Optional bearer token for that server |
+| `BITESMART_DEFAULT_PREFIX` | Prefix added to search queries (`query: ` for e5 models) |
+
+The Docker image sets the model id and the ONNX file as defaults. Compose runs two services from that
+image. `embeddings` is the model server. `api` is the application, and it uses the `openai` backend, so
+it reaches the model only over HTTP. To use another provider (vLLM, llama.cpp, a cloud API) set
+`BITESMART_EMBEDDINGS_URL`, `BITESMART_EMBEDDINGS_API_KEY` and `BITESMART_MODEL_NAME`. No code changes.
+
+Saved vectors only make sense with the model that made them. Next to `vectors.npy` there is a small
+`probe.json` (one embedded sentence). At start the server embeds that sentence with the configured model
+and refuses to start if the cosine is below 0.98. The int8 and fp32 files of one model give about 0.996.
+`embed-subset` writes the probe itself. For vectors made earlier, add the probe without embedding the
+catalog again (it re-embeds only 8 sample rows to prove the model):
+
+```bash
+uv run bitesmart stamp-vectors --vectors data/real/emb_E2/vectors.npy --onnx-file onnx/model_qint8_avx512_vnni.onnx
+```
 
 ## Architecture
 
@@ -534,7 +558,11 @@ What this shows.
   the benchmark data preparation are.
 - The coverage number leaves out `cli.py`, `bench/plots.py` and `ui/streamlit_app.py` (thin wrappers that
   are checked by hand and by the CLI tests).
-- The service and the demo reach the model only through the HTTP API. The offline commands that build the
+- With the `openai` backend the token usage in responses is an estimate (about 4 characters per token),
+  because the remote server's tokenizer is not known. The `passage: ` prefix of the catalog texts is
+  fixed in code, so a model that needs another prefix needs a re-embedded catalog.
+- The service and the demo reach the model only through the HTTP API (compose does this with the `embeddings`
+  service). Run alone, the service defaults to the in-process ONNX backend. The offline commands that build the
   benchmark data (`embed-subset`, `bench-embed`, `text-ablation`, `embed-trial`, `build-quality-task`,
   `embed`, `recommend`) load the same ONNX model in process on purpose, because they embed 100K texts in
   shards and must run on Kaggle without a server.
@@ -576,10 +604,10 @@ files are baked in, so it starts without network access.
 docker pull seminaleksandr/bitesmart-recsys:latest
 ```
 
-To run only the API (synthetic catalog, FAISS HNSW index, int8 model) without compose, use
+To run only the API (synthetic catalog, FAISS HNSW index, the int8 model that is the image default) without compose, use
 
 ```bash
-docker run --rm -p 8000:8000 -e BITESMART_ONNX_FILE=onnx/model_qint8_avx512_vnni.onnx   seminaleksandr/bitesmart-recsys:latest
+docker run --rm -p 8000:8000 seminaleksandr/bitesmart-recsys:latest
 ```
 
 Then open `http://localhost:8000/` for the web app, or call `/v1/embeddings` as shown above.

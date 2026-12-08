@@ -98,12 +98,10 @@ All runtime logging goes through the standard `logging` module with a JSON forma
 (one object per line, `extra=` fields included). The only direct output is `typer.echo` for
 results that the user asked the CLI to print. Ruff rule `T20` forbids `print` in the code base.
 
-## What was reused from the thesis project
+## How the recommender works
 
-The recommender comes from BiteSmart Product Substitution Recommender. Ported with the same
-behaviour: the hard constraint model and dietary tag sources, similarity plus brand and category
-diversity scoring with the incremental bonus, per-brand and per-category penalties, the
-hierarchy based category transition penalty (alpha 0.15, threshold 0.5, gamma 2) and
-explanations. Not ported: MongoDB ingestion, the CatBoost reranker and the training pipelines,
-because they need the full Open Food Facts dump and trained artifacts, and they are not part
-of this project's scope.
+The recommender uses a hard constraint model with dietary tag sources, similarity plus brand
+and category diversity scoring with an incremental bonus, per-brand and per-category penalties,
+a hierarchy based category transition penalty (alpha 0.15, threshold 0.5, gamma 2) and
+explanations for every result. It has no database ingestion and no trained reranker, because
+those need the full Open Food Facts dump and trained artifacts and are outside this project's scope.

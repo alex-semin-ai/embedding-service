@@ -138,7 +138,7 @@ th:first-child,td:first-child{text-align:left}
 <section id="quality">
   <div class="card">
     <h2>Search quality with approximate indexes (F5)</h2>
-    <p>Task A looks up a product from a noisy version of its name. Task B finds the substitutes chosen in the thesis. Higher is better. An approximate index loses only a little against exact search, and Task B is hard for every method.</p>
+    <p>Task A looks up a product from a noisy version of its name. Task B finds the labelled substitutes. Higher is better. An approximate index loses only a little against exact search, and Task B is hard for every method.</p>
     <div class="controls">
       <label>Metric <select id="qmetric">
         <option value="A_mrr@10">Task A MRR@10</option><option value="A_hit@1">Task A hit@1</option>
@@ -338,7 +338,7 @@ $("#qmetric").addEventListener("change",drawQuality);drawQuality();
    `Under strict metadata filters plain FAISS HNSW loses recall (its lowest measured recall is ${lowest("faiss_hnsw").toFixed(2)}), because the filter is applied after the graph walk.`,
    `Exact search with a filter mask becomes faster as the filter gets stricter, so it is the right choice for very selective filters.`,
    `Qdrant keeps recall close to 1 under filters because it filters during the search, at the price of HTTP latency.`,
-   `Names alone are a weak signal for finding the thesis substitutes (Task B), for every index and every text variant.`
+   `Names alone are a weak signal for finding the labelled substitutes (Task B), for every index and every text variant.`
   ];
   $("#concl").innerHTML=items.map(t=>`<li>${t}</li>`).join("");
 })();

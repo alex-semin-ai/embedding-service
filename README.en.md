@@ -384,7 +384,7 @@ kept as history only.
 
 ## The recommender
 
-Ported from the BiteSmart Product Substitution Recommender (thesis project). The pipeline is
+The recommender works as a pipeline.
 
 1. Build an index filter from the user constraints (allergens, traces, vegan and other diets,
    same root category, country, absolute and source-relative nutrient limits).
@@ -394,8 +394,7 @@ Ported from the BiteSmart Product Substitution Recommender (thesis project). The
 5. Rerank with the category transition penalty and per-brand and per-category penalties.
 6. Attach explanations and return the top N.
 
-Not ported are the MongoDB ingestion and the CatBoost reranker, because they need the full Open
-Food Facts dump and trained artifacts. The synthetic catalog has the same schema.
+The synthetic catalog has the same schema as the Open Food Facts data.
 
 ## Evaluation protocol and status (real Open Food Facts data)
 
@@ -403,7 +402,7 @@ Food Facts dump and trained artifacts. The synthetic catalog has the same schema
 
 | Source | What it gives |
 |---|---|
-| Substitution dataset from the thesis (pair files) | 12,254 distinct real products (2,924 sources and 9,608 alternatives) from five country pipelines (FR, DE, ES, US, IT). Original names, category hierarchy, allergens (52% of products), labels (53%), countries, nutrients, Nutri-Score and NOVA. About 53.6 thousand labelled pairs with graded labels bad, good, better, best. The pairs file in use has 30,589 unique pairs. |
+| Substitution dataset (pair files) | 12,254 distinct real products (2,924 sources and 9,608 alternatives) from five countries (FR, DE, ES, US, IT). Original names, category hierarchy, allergens (52% of products), labels (53%), countries, nutrients, Nutri-Score and NOVA. About 53.6 thousand labelled pairs with graded labels bad, good, better, best. The pairs file in use has 30,589 unique pairs. |
 | Open Food Facts subset | 100,000 products streamed from the filtered core file on the local disk with `bitesmart build-subset` (seed 42). 10,443 of the 12,256 labelled products are included. Output is `data/real/off_100k.jsonl` and it is not committed. |
 
 Composition of the 100K subset. It is 79% US, 18.5% France, 3.7% Germany, 2.1% Spain and 1.7% Italy
@@ -447,8 +446,8 @@ Both tasks use exact search over the 10,443 labelled products, with the int8 mod
 - **Task A, find a product by a noisy name.** The query is a product name with typos or dropped words and
   the right answers are the products with that same normalized name. Metrics are MRR@10 and hit@1, 5, 10.
 - **Task B, find acceptable substitutes.** For each source product the alternatives rated better or best are
-  relevant, using the graded labels from the thesis. Metrics are MRR@10, hit@K, recall@10 and nDCG@10.
-  The candidates were pre-selected by the thesis pipeline, so an unlabelled product is not proven
+  relevant, using the graded labels. Metrics are MRR@10, hit@K, recall@10 and nDCG@10.
+  The candidates were pre-selected, so an unlabelled product is not proven
   irrelevant, and the scores are conservative.
 
 Four text variants were compared. E1 is the name only. E2 adds the category tail. E3 uses the name, the
@@ -465,8 +464,7 @@ What this shows. For finding a product by name the plain name (E1) is clearly th
 category text moves the vector away from the name. For finding substitutes the variants with category
 text are better (nDCG@10 0.027 against 0.018). E2 was chosen for the benchmark by a rule fixed before the
 run, the highest Task B nDCG@10 among E2 to E4, and E2 and E3 are almost tied. All Task B scores are very
-low. Names and categories alone cannot find the substitutes chosen by the thesis pipeline within the top 10,
-because those depend on nutrients and constraints that the text does not carry.
+low. Names and categories alone cannot find the substitutes chosen during labelling within the top 10, because they depend on nutrients and constraints that the text does not carry.
 
 Embedding speed with the int8 CPU model was about 160 to 210 texts per second for E1 and about 90 for E2
 (12 and 18 minutes for 100K products). Embedding the same text again gives a cosine near 0.996, because the
@@ -552,7 +550,7 @@ What this shows.
   the in-process libraries.
 - The vectors come from the int8 model. Embedding the same text again gives a cosine near 0.996 because the
   result depends slightly on the batch padding.
-- Task B scores (finding the thesis substitutes from names and categories) are very low for every text variant.
+- Task B scores (finding the labelled substitutes from names and categories) are very low for every text variant.
 - `POST /index/add` rebuilds the whole index (O(n)), which is fine for a demo catalog but not for production.
 - The Streamlit page needs the `ui` extra. The page file itself is not covered by tests, its HTTP client and
   the benchmark data preparation are.

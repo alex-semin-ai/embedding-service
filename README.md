@@ -1,5 +1,7 @@
 # BiteSmart RecSys
 
+[Русская версия](README.ru.md)
+
 An OpenAI-compatible `/v1/embeddings` server with dynamic batching, a benchmark that compares
 vector indexes (NumPy exact, FAISS Flat/HNSW/IVF, hnswlib, Qdrant) on recall@10 versus latency
 and memory with metadata filters, and a product substitution recommender built on top of it.
@@ -35,7 +37,7 @@ model on the first start), run
 docker compose --profile demo up --build --abort-on-container-exit --exit-code-from demo
 ```
 
-This starts Qdrant and the API, waits until the model is loaded, and then runs a scripted tour.
+This starts Qdrant, the model server and the API, waits until the model is loaded, and then runs a scripted tour.
 
 1. Calls `/v1/embeddings` and prints cosine similarities.
 2. Sends 48 concurrent single-text requests and prints the batching statistics.
@@ -84,7 +86,7 @@ The API serves a small web app at `/` (also `/ui`). It works like a real food sh
   recently viewed items are kept in the browser.
 
 ```bash
-powershell -File .un_local.ps1
+powershell -File .\run_local.ps1
 ```
 
 By default the script serves the real 100,000 product Open Food Facts subset. The vectors made earlier

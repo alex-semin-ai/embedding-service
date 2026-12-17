@@ -1,0 +1,9 @@
+index,build_params,search_params,hit1_strict,hit1_tie_aware,in_top10,hit1_strict_no_twin,hit1_strict_with_twin
+numpy_exact,{},{},0.982,1.0,1.0,1.0,0.4857
+faiss_flat,{},{},0.982,1.0,1.0,1.0,0.4857
+faiss_hnsw,"{'m': 16, 'ef_construction': 200}",{'ef_search': 16},0.962,0.979,0.979,0.9782,0.5143
+faiss_hnsw,"{'m': 16, 'ef_construction': 200}",{'ef_search': 32},0.974,0.991,0.991,0.9907,0.5143
+faiss_hnsw,"{'m': 16, 'ef_construction': 200}",{'ef_search': 128},0.979,0.996,0.996,0.9959,0.5143
+faiss_ivf,{'nlist': 1024},{'nprobe': 1},0.983,1.0,1.0,1.0,0.5143
+faiss_ivf,{'nlist': 1024},{'nprobe': 16},0.983,1.0,1.0,1.0,0.5143
+faiss_ivf,{'nlist': 1024},{'nprobe': 64},0.983,1.0,1.0,1.0,0.5143

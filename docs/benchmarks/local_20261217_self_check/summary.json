@@ -1,0 +1,7 @@
+{
+  "corpus": 100000,
+  "queries": 1000,
+  "queries_with_twin": 35,
+  "share_with_twin": 0.035,
+  "max_twins": 8
+}

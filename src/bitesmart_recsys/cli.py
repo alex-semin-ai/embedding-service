@@ -519,6 +519,35 @@ def filter_bench_cmd(
     typer.echo(f"{len(rows)} rows, results in {target}")
 
 
+@app.command("self-check")
+def self_check_cmd(
+    vectors: Annotated[Path, typer.Option(help="Merged vectors.npy from embed-subset")],
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+    queries: int = 1000,
+    seed: int = 0,
+    qdrant_local: Annotated[bool, typer.Option(help="Also try the embedded Qdrant mode")] = False,
+) -> None:
+    """Does each product come back first when its own vector is the query? New folder only."""
+    from datetime import datetime
+
+    import numpy as np
+
+    from bitesmart_recsys.bench.self_check import default_specs, self_check, write_self_check
+
+    _settings()
+    target = _new_path(out_dir or Path("bench_out") / f"selfcheck_{datetime.now():%Y%m%d_%H%M%S}")
+    corpus = np.array(np.load(vectors, mmap_mode="r"), dtype=np.float32)
+    results, summary = self_check(
+        corpus,
+        default_specs(qdrant_local),
+        queries,
+        seed,
+        progress=lambda m: typer.echo(f"  {m}", err=True),
+    )
+    write_self_check(target, results, summary)
+    typer.echo(f"{len(results)} rows, {summary}, results in {target}")
+
+
 @app.command("build-quality-task")
 def build_quality_task_cmd(
     subset: Path = Path("data/real/off_100k.jsonl"),

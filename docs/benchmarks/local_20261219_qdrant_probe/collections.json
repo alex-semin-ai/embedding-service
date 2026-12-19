@@ -1,0 +1,39 @@
+{
+  "four_segments": {
+    "settings": {
+      "segments": 4
+    },
+    "status": "green",
+    "points": 99000,
+    "indexed_vectors": 99000,
+    "segments": 4,
+    "full_scan_threshold_kb": 10000,
+    "m": 16,
+    "ef_construct": 200
+  },
+  "one_segment": {
+    "settings": {
+      "segments": 1
+    },
+    "status": "green",
+    "points": 99000,
+    "indexed_vectors": 99000,
+    "segments": 2,
+    "full_scan_threshold_kb": 10000,
+    "m": 16,
+    "ef_construct": 200
+  },
+  "never_scan": {
+    "settings": {
+      "segments": 4,
+      "full_scan_threshold_kb": 10
+    },
+    "status": "green",
+    "points": 99000,
+    "indexed_vectors": 99000,
+    "segments": 3,
+    "full_scan_threshold_kb": 10,
+    "m": 16,
+    "ef_construct": 200
+  }
+}

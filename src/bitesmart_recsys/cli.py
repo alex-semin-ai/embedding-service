@@ -519,6 +519,33 @@ def filter_bench_cmd(
     typer.echo(f"{len(rows)} rows, results in {target}")
 
 
+@app.command("qdrant-probe")
+def qdrant_probe_cmd(
+    vectors: Annotated[Path, typer.Option(help="Merged vectors.npy from embed-subset")],
+    subset: Path = Path("data/real/off_100k.jsonl"),
+    out_dir: Annotated[Path | None, typer.Option(help="New folder, default is timestamped")] = None,
+    queries: int = 1000,
+    qdrant_url: Annotated[
+        str, typer.Option(envvar="BITESMART_QDRANT_URL")
+    ] = "http://127.0.0.1:6333",
+) -> None:
+    """Figure F8, why Qdrant loses recall on one category filter. Needs a Qdrant server."""
+    from datetime import datetime
+
+    from bitesmart_recsys.bench.qdrant_probe import run_qdrant_probe
+    from bitesmart_recsys.bench.real import load_real_data
+
+    _settings()
+    target = _new_path(
+        out_dir or Path("bench_out") / f"qdrant_probe_{datetime.now():%Y%m%d_%H%M%S}"
+    )
+    data = load_real_data(vectors, subset, queries)
+    rows = run_qdrant_probe(
+        data, qdrant_url, target, progress=lambda m: typer.echo(f"  {m}", err=True)
+    )
+    typer.echo(f"{len(rows)} rows, results in {target}")
+
+
 @app.command("self-check")
 def self_check_cmd(
     vectors: Annotated[Path, typer.Option(help="Merged vectors.npy from embed-subset")],

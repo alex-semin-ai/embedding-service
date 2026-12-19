@@ -66,6 +66,7 @@ class QdrantIndex(VectorIndex):
         on_disk_payload: bool = False,
         indexing_threshold_kb: int = 1000,
         segments: int | None = None,
+        full_scan_threshold_kb: int | None = None,
     ) -> None:
         super().__init__()
         self.url = url
@@ -79,6 +80,10 @@ class QdrantIndex(VectorIndex):
         # segments. Small collections stay below it in every segment and are never indexed,
         # so use segments=1 for them. None keeps the server default.
         self.segments = segments
+        # Below this size of matching vectors (per segment) the planner scans instead of using HNSW.
+        # None keeps the server default.
+        self.full_scan_threshold_kb = full_scan_threshold_kb
+        self.exact = False
         self.indexed_share: float | None = None
         if client is None:
             client = (
@@ -98,7 +103,11 @@ class QdrantIndex(VectorIndex):
         self._client.create_collection(
             self.collection,
             vectors_config=qm.VectorParams(size=self.dim, distance=qm.Distance.COSINE),
-            hnsw_config=qm.HnswConfigDiff(m=self.m, ef_construct=self.ef_construct),
+            hnsw_config=qm.HnswConfigDiff(
+                m=self.m,
+                ef_construct=self.ef_construct,
+                full_scan_threshold=self.full_scan_threshold_kb,
+            ),
             on_disk_payload=self.on_disk_payload,
             # the server default (20 MB) would leave small collections as plain scans
             optimizers_config=qm.OptimizersConfigDiff(
@@ -166,7 +175,7 @@ class QdrantIndex(VectorIndex):
 
     def search(self, queries: Matrix, k: int, flt: Filter | None = None) -> tuple[IdMatrix, Matrix]:
         qfilter = to_qdrant_filter(flt)
-        params = qm.SearchParams(hnsw_ef=self.hnsw_ef, exact=False) if self.is_server else None
+        params = qm.SearchParams(hnsw_ef=self.hnsw_ef, exact=self.exact) if self.is_server else None
         ids_out, scores_out = self.empty_result(len(queries), k)
         for row, q in enumerate(queries):
             response = self._client.query_points(
@@ -183,7 +192,23 @@ class QdrantIndex(VectorIndex):
         return ids_out, scores_out
 
     def set_search_params(self, **params: Any) -> None:
-        self.hnsw_ef = self._accept_params(params, {"hnsw_ef"}).get("hnsw_ef", self.hnsw_ef)
+        accepted = self._accept_params(params, {"hnsw_ef", "exact"})
+        self.hnsw_ef = accepted.get("hnsw_ef", self.hnsw_ef)
+        self.exact = bool(accepted.get("exact", int(self.exact)))  # exact=1 makes the server scan
+
+    def collection_facts(self) -> dict[str, Any]:
+        """What the server built, for experiments that depend on how the planner sees it."""
+        info = self._client.get_collection(self.collection)
+        hnsw = info.config.hnsw_config
+        return {
+            "status": str(info.status),
+            "points": info.points_count,
+            "indexed_vectors": info.indexed_vectors_count,
+            "segments": info.segments_count,
+            "full_scan_threshold_kb": hnsw.full_scan_threshold,
+            "m": hnsw.m,
+            "ef_construct": hnsw.ef_construct,
+        }
 
     def describe(self) -> dict[str, Any]:
         mode = "server" if self.is_server else "embedded-exact"
@@ -192,6 +217,7 @@ class QdrantIndex(VectorIndex):
             "mode": mode,
             "m": self.m,
             "hnsw_ef": self.hnsw_ef,
+            "exact": self.exact,
             "indexed_share": self.indexed_share,
         }
 

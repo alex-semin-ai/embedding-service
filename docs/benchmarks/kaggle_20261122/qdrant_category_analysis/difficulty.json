@@ -1,0 +1,70 @@
+{
+ "random_50pct": {
+  "share": 0.4999,
+  "median_rank": 20,
+  "p90_rank": 26,
+  "share_rank_gt_16": 0.764,
+  "share_rank_gt_100": 0.0
+ },
+ "random_10pct": {
+  "share": 0.0992,
+  "median_rank": 97,
+  "p90_rank": 137,
+  "share_rank_gt_16": 1.0,
+  "share_rank_gt_100": 0.461
+ },
+ "random_1pct": {
+  "share": 0.0097,
+  "median_rank": 995,
+  "p90_rank": 1505,
+  "share_rank_gt_16": 1.0,
+  "share_rank_gt_100": 1.0
+ },
+ "random_0.1pct": {
+  "share": 0.0009,
+  "median_rank": 10136,
+  "p90_rank": 14151,
+  "share_rank_gt_16": 1.0,
+  "share_rank_gt_100": 1.0
+ },
+ "category_50pct": {
+  "share": 0.3172,
+  "median_rank": 396,
+  "p90_rank": 3347,
+  "share_rank_gt_16": 0.681,
+  "share_rank_gt_100": 0.632,
+  "queries_inside_category": 0.311,
+  "median_rank_inside": 10,
+  "median_rank_outside": 961
+ },
+ "category_10pct": {
+  "share": 0.0974,
+  "median_rank": 932,
+  "p90_rank": 4566,
+  "share_rank_gt_16": 0.913,
+  "share_rank_gt_100": 0.865,
+  "queries_inside_category": 0.097,
+  "median_rank_inside": 10,
+  "median_rank_outside": 1092
+ },
+ "category_1pct": {
+  "share": 0.01,
+  "median_rank": 7097,
+  "p90_rank": 15059,
+  "share_rank_gt_16": 0.987,
+  "share_rank_gt_100": 0.985,
+  "queries_inside_category": 0.013,
+  "median_rank_inside": 10,
+  "median_rank_outside": 7154
+ },
+ "category_0.1pct": {
+  "share": 0.001,
+  "median_rank": 13771,
+  "p90_rank": 29468,
+  "share_rank_gt_16": 0.999,
+  "share_rank_gt_100": 0.998,
+  "queries_inside_category": 0.001,
+  "median_rank_inside": 10,
+  "median_rank_outside": 13779
+ }
+}

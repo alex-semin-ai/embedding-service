@@ -14,6 +14,7 @@ import numpy as np
 sys.path.insert(0, "src")
 from bitesmart_recsys.bench.real import load_real_data, selectivity_ladder
 from bitesmart_recsys.indexes.filters import compute_mask
+from bitesmart_recsys.recsys import read_products
 
 data = load_real_data("data/real/emb_E2/vectors.npy", "data/real/off_100k.jsonl", 1000)
 ladder = selectivity_ladder(data.payloads)
@@ -32,7 +33,7 @@ for s in range(0, len(Q), 100):
     for k, m in masks.items():
         Sm = np.where(m[None, :], S, -np.inf)
         t10 = np.partition(Sm, -10, axis=1)[:, -10]
-        rank10[k].append((S > t10[:, None]).sum(1) + 1)
+        rank10[k].append((t10[:, None] < S).sum(1) + 1)
 out = {}
 for k, m in masks.items():
     r = np.concatenate(rank10[k])
@@ -45,8 +46,6 @@ for k, m in masks.items():
     }
     out[k] = row
 # queries that belong to the filter's own category
-from bitesmart_recsys.recsys import read_products
-
 products = read_products("data/real/off_100k.jsonl")
 qcats = [set(p.categories_hierarchy) for p in products[-1000:]]
 for k, tag in tags.items():
@@ -56,4 +55,4 @@ for k, tag in tags.items():
     if inside.any():
         out[k]["median_rank_inside"] = int(np.median(r[inside]))
     out[k]["median_rank_outside"] = int(np.median(r[~inside]))
-print(json.dumps(out, indent=1))
+sys.stdout.write(json.dumps(out, indent=1) + "\n")
